@@ -51,7 +51,7 @@ public static class DocumentHandlerFactory
             throw new CliException($"Cannot open {Path.GetFileName(filePath)}: {ex.Message}", ex)
             {
                 Code = "corrupt_file",
-                Suggestion = "Verify the file is a valid .docx/.xlsx/.pptx (e.g. unzip -t)."
+                Suggestion = "Verify the file is a valid .docx/.xlsx/.pptx/.hwp/.hwpx."
             };
         }
         catch (System.IO.FileFormatException ex)
@@ -60,7 +60,7 @@ public static class DocumentHandlerFactory
             throw new CliException($"Cannot open {Path.GetFileName(filePath)}: {ex.Message}", ex)
             {
                 Code = "corrupt_file",
-                Suggestion = "Verify the file is a valid .docx/.xlsx/.pptx (e.g. unzip -t)."
+                Suggestion = "Verify the file is a valid .docx/.xlsx/.pptx/.hwp/.hwpx."
             };
         }
     }
@@ -72,10 +72,12 @@ public static class DocumentHandlerFactory
             ".docx" => new WordHandler(filePath, editable),
             ".xlsx" => new ExcelHandler(filePath, editable),
             ".pptx" => new PowerPointHandler(filePath, editable),
-            _ => throw new CliException($"Unsupported file type: {ext}. Supported: .docx, .xlsx, .pptx")
+            ".hwp" => new HwpHandler(filePath, editable),
+            ".hwpx" => new HwpHandler(filePath, editable),
+            _ => throw new CliException($"Unsupported file type: {ext}. Supported: .docx, .xlsx, .pptx, .hwp, .hwpx")
             {
                 Code = "unsupported_type",
-                ValidValues = [".docx", ".xlsx", ".pptx"]
+                ValidValues = [".docx", ".xlsx", ".pptx", ".hwp", ".hwpx"]
             }
         };
     }

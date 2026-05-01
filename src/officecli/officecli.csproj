@@ -26,6 +26,21 @@
     <EmbeddedResource Include="Resources/preview.js" />
     <EmbeddedResource Include="Resources/watch-sse-core.js" />
     <EmbeddedResource Include="Resources/watch-overlay.js" />
+    <EmbeddedResource Include="Resources/rhwp/rhwp.js">
+      <LogicalName>OfficeCli.Resources.rhwp.rhwp.js</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources/rhwp/rhwp_bg.wasm">
+      <LogicalName>OfficeCli.Resources.rhwp.rhwp_bg.wasm</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources/rhwp/LICENSE">
+      <LogicalName>OfficeCli.Resources.rhwp.LICENSE</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources/rhwp/package.json">
+      <LogicalName>OfficeCli.Resources.rhwp.package.json</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources/rhwp/manifest.json">
+      <LogicalName>OfficeCli.Resources.rhwp.manifest.json</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="Resources/cx-gallery/index.json">
       <LogicalName>OfficeCli.Resources.cx-gallery.index.json</LogicalName>
     </EmbeddedResource>

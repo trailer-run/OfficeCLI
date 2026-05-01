@@ -1,0 +1,16 @@
+{
+  "package": "@rhwp/core",
+  "version": "0.7.8",
+  "source": "npm",
+  "tarball": "https://registry.npmjs.org/@rhwp/core/-/core-0.7.8.tgz",
+  "integrity": "sha512-WfgmH9ItxSn68YFf0CofrRYdA4rk0HbN7bV2kFc/hdfCk19MdlVWyzQ69modmiCvb/AFTPNUcYg5B3iNSP4e0Q==",
+  "shasum": "a00ba380be95d9c4c3b2962d80f9fa99f42d3f89",
+  "vendoredDate": "2026-05-01",
+  "license": "MIT",
+  "files": [
+    "rhwp.js",
+    "rhwp_bg.wasm",
+    "LICENSE",
+    "package.json"
+  ]
+}

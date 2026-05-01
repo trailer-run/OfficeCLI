@@ -895,6 +895,8 @@ public class ResidentServer : IDisposable
             fullHtml = excel.ViewAsHtml();
         else if (_handler is OfficeCli.Handlers.WordHandler word)
             fullHtml = word.ViewAsHtml();
+        else if (_handler is OfficeCli.Handlers.HwpHandler hwp)
+            fullHtml = hwp.ViewAsHtml();
         if (fullHtml != null)
             WatchNotifier.NotifyIfWatching(_filePath, new WatchMessage { Action = "full", FullHtml = fullHtml });
     }
@@ -923,6 +925,8 @@ public class ResidentServer : IDisposable
                 html = excelHandler.ViewAsHtml();
             else if (_handler is OfficeCli.Handlers.WordHandler wordHandler)
                 html = wordHandler.ViewAsHtml(pageFilter);
+            else if (_handler is OfficeCli.Handlers.HwpHandler hwpHandler)
+                html = hwpHandler.ViewAsHtml(pageFilter);
 
             if (html != null)
             {
@@ -949,7 +953,7 @@ public class ResidentServer : IDisposable
             }
             else
             {
-                Console.Error.WriteLine("HTML preview is only supported for .pptx, .xlsx, and .docx files.");
+                Console.Error.WriteLine("HTML preview is only supported for .pptx, .xlsx, .docx, .hwp, and .hwpx files.");
             }
             return;
         }

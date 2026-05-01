@@ -399,6 +399,8 @@ public static class McpServer
                         return excelH.ViewAsHtml();
                     if (handler is Handlers.WordHandler wordH)
                         return wordH.ViewAsHtml();
+                    if (handler is Handlers.HwpHandler hwpH)
+                        return hwpH.ViewAsHtml();
                 }
                 if (mode is "svg" or "g" && handler is Handlers.PowerPointHandler pptSvg)
                     return pptSvg.ViewAsSvg(start ?? 1);
@@ -578,7 +580,7 @@ public static class McpServer
 
                 if (string.IsNullOrEmpty(format))
                     return McpHelpStrategy
-                        + "Supported formats: docx, xlsx, pptx.\n"
+                        + "Supported edit/create schema formats: docx, xlsx, pptx. HWP/HWPX are read-only and do not have schema help.\n"
                         + "Call again with format=<docx|xlsx|pptx> to list elements; "
                         + "add type=<element> for full schema (properties, aliases, examples).";
 
@@ -587,7 +589,7 @@ public static class McpServer
                     // CONSISTENCY(mcp-error): truncate user-supplied value in error messages to prevent
                     // response amplification (caller echoes arbitrary-length input back unchanged).
                     var displayFormat = OfficeCli.Help.SchemaHelpLoader.TruncateForError(format, 64);
-                    return $"Unknown format '{displayFormat}'. Supported: docx, xlsx, pptx.";
+                    return $"Unknown format '{displayFormat}'. Supported schema formats: docx, xlsx, pptx. HWP/HWPX are read-only and do not have schema help.";
                 }
 
                 var canonical = OfficeCli.Help.SchemaHelpLoader.NormalizeFormat(format);
@@ -661,8 +663,8 @@ public static class McpServer
     // from schemas/help/*.json — it's about how to use the *tool*, not what the
     // *document model* exposes.
     private const string McpHelpStrategy = @"## Strategy
-Use view (outline/stats/issues/annotated) to understand the document first, then get/query to inspect details, then set/add/remove to modify.
-View modes: text, annotated, outline, stats, issues, html, svg (pptx only), forms (docx only).
+Use view (outline/stats/issues/annotated) to understand the document first, then get/query to inspect details, then set/add/remove to modify when the format is editable.
+View modes: text, annotated, outline, stats, issues, html, svg (pptx only), forms (docx only). HWP/HWPX are read-only and support html/text/annotated/outline/stats.
 For 3+ mutations on the same file, use batch (one open/save cycle) instead of separate calls.
 Get output keys can be used directly as Set input keys (round-trip safe).
 Colors: FF0000, red, rgb(255,0,0), accent1. Sizes: 24pt. Positions: 2cm, 1in, 72pt, or raw EMU.
@@ -670,9 +672,9 @@ Paths are 1-based: /slide[1]/shape[2], /body/p[3], /Sheet1/A1.
 
 ";
 
-    private const string ToolDescription = @"Create, read, and modify Office documents (.docx, .xlsx, .pptx).
+    private const string ToolDescription = @"Create, read, and modify Office documents (.docx, .xlsx, .pptx), plus read-only HWP/HWPX viewing (.hwp, .hwpx).
 
-Commands: create (file), view (file, mode: text|annotated|outline|stats|issues|html|svg|screenshot|forms), get (file, path, depth), query (file, selector), set (file, path, props[]), add (file, parent, type, props[], index/after/before), remove (file, path), move (file, path, to, index/after/before), swap (file, path, path2), validate (file), batch (file, commands), raw (file, part), help (format: docx|xlsx|pptx, optional type=<element> for full schema), load_skill (name: pptx|word|excel|morph-ppt|morph-ppt-3d|pitch-deck|academic-paper|data-dashboard|financial-model — returns the skill's SKILL.md guidance).
+Commands: create (file), view (file, mode: text|annotated|outline|stats|issues|html|svg|screenshot|forms), get (file, path, depth), query (file, selector), set (file, path, props[]), add (file, parent, type, props[], index/after/before), remove (file, path), move (file, path, to, index/after/before), swap (file, path, path2), validate (file), batch (file, commands), raw (file, part), help (format: docx|xlsx|pptx, optional type=<element> for full schema), load_skill (name: pptx|word|excel|morph-ppt|morph-ppt-3d|pitch-deck|academic-paper|data-dashboard|financial-model — returns the skill's SKILL.md guidance). HWP/HWPX support view html/text/annotated/outline/stats, get / or /body/p[N], and query paragraph; mutation, raw, validation, and schema help are unsupported.
 
 Paths are 1-based: /slide[1]/shape[2], /body/p[3], /Sheet1/A1. Props are key=value strings. Call help with format= to list elements, then help with format= and type= to drill into a specific element's schema (properties, aliases, examples).";
 
@@ -709,7 +711,7 @@ Paths are 1-based: /slide[1]/shape[2], /body/p[3], /Sheet1/A1. Props are key=val
         w.WriteStartObject("items"); w.WriteString("type", "string"); w.WriteEndObject();
         w.WriteString("description", "key=value pairs (e.g. bold=true, color=FF0000, text=Hello)"); w.WriteEndObject();
         // mode
-        w.WriteStartObject("mode"); w.WriteString("type", "string"); w.WriteString("description", "View mode: text, annotated, outline, stats, issues, html, svg (pptx), screenshot (PNG via headless browser; needs playwright/chrome/firefox; takes seconds), forms (docx)"); w.WriteEndObject();
+        w.WriteStartObject("mode"); w.WriteString("type", "string"); w.WriteString("description", "View mode: text, annotated, outline, stats, issues, html, svg (pptx), screenshot (PNG via headless browser; needs playwright/chrome/firefox; takes seconds), forms (docx). HWP/HWPX support html, text, annotated, outline, stats."); w.WriteEndObject();
         // screenshot_width / screenshot_height / grid (screenshot mode)
         w.WriteStartObject("screenshot_width"); w.WriteString("type", "number"); w.WriteString("description", "Viewport width for screenshot mode (default 1600)"); w.WriteEndObject();
         w.WriteStartObject("screenshot_height"); w.WriteString("type", "number"); w.WriteString("description", "Viewport height for screenshot mode (default 1200)"); w.WriteEndObject();
@@ -735,7 +737,7 @@ Paths are 1-based: /slide[1]/shape[2], /body/p[3], /Sheet1/A1. Props are key=val
         // part
         w.WriteStartObject("part"); w.WriteString("type", "string"); w.WriteString("description", "Part path for raw (e.g. /document, /styles, /slide[1])"); w.WriteEndObject();
         // format
-        w.WriteStartObject("format"); w.WriteString("type", "string"); w.WriteString("description", "Document format for help: xlsx, pptx, docx"); w.WriteEndObject();
+        w.WriteStartObject("format"); w.WriteString("type", "string"); w.WriteString("description", "Document format for schema help: xlsx, pptx, docx (HWP/HWPX are read-only and have no schema help)"); w.WriteEndObject();
         // name (for load_skill)
         w.WriteStartObject("name"); w.WriteString("type", "string"); w.WriteString("description", "Skill name for load_skill: pptx, word, excel, morph-ppt, morph-ppt-3d, pitch-deck, academic-paper, data-dashboard, financial-model"); w.WriteEndObject();
         w.WriteEndObject(); // end properties

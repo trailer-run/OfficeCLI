@@ -17,7 +17,7 @@ static partial class CommandBuilder
         var jsonOption = new Option<bool>("--json") { Description = "Output as JSON (AI-friendly)" };
 
         var rootCommand = new RootCommand("""
-            officecli: AI-friendly CLI for Office documents (.docx, .xlsx, .pptx)
+            officecli: AI-friendly CLI for Office documents (.docx, .xlsx, .pptx), plus read-only .hwp/.hwpx viewing
 
             Run 'officecli help' for the schema-driven capability reference (formats, elements, properties).
             See the Commands section below for the full list of subcommands.
@@ -595,6 +595,8 @@ static partial class CommandBuilder
                         return excelH.ViewAsHtml();
                     if (handler is OfficeCli.Handlers.WordHandler wordH)
                         return wordH.ViewAsHtml();
+                    if (handler is OfficeCli.Handlers.HwpHandler hwpH)
+                        return hwpH.ViewAsHtml();
                 }
                 if (mode.ToLowerInvariant() is "svg" or "g" && handler is OfficeCli.Handlers.PowerPointHandler pptSvg)
                 {
