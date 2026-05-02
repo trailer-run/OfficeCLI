@@ -35,6 +35,9 @@ internal static class RhwpBridgeRunner
     public static RhwpBridgeResponse Inspect(string inputPath)
         => Run(new JsonObject { ["inputPath"] = inputPath, ["inspect"] = true });
 
+    public static RhwpBridgeResponse InspectTree(string inputPath)
+        => Run(new JsonObject { ["inputPath"] = inputPath, ["inspectTree"] = true });
+
     public static RhwpBridgeResponse Validate(string inputPath)
         => Run(new JsonObject { ["inputPath"] = inputPath, ["validate"] = true });
 
@@ -160,6 +163,8 @@ internal static class RhwpBridgeRunner
             };
         }
 
+        response.Tree = root?["tree"]?.DeepClone() as JsonObject;
+
         return response;
     }
 
@@ -249,6 +254,7 @@ internal sealed class RhwpBridgeResponse
 {
     public bool Ok { get; set; }
     public List<RhwpBridgeParagraph>? Paragraphs { get; set; }
+    public JsonObject? Tree { get; set; }
     public RhwpBridgeValidation? Validation { get; set; }
 }
 

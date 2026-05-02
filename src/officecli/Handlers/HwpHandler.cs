@@ -8,7 +8,9 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
+using System.Xml.XPath;
 using OpenMcdf;
 using OfficeCli.Core;
 using OfficeCli.Handlers.Hwp;
@@ -24,6 +26,7 @@ public sealed class HwpHandler : IDocumentHandler
     private readonly string _filePath;
     private readonly string _format;
     private ExtractedText? _text;
+    private JsonObject? _tree;
 
     public HwpHandler(string filePath, bool editable)
     {
@@ -318,23 +321,47 @@ $("pageNo").addEventListener("change", () => {
             return root;
         }
 
-        var match = Regex.Match(path, @"^/body/p\[(\d+)\]$", RegexOptions.IgnoreCase);
-        if (match.Success)
+        if (TryGetParagraph(path, out var paragraph))
         {
-            var idx = int.Parse(match.Groups[1].Value);
-            var para = Text.Paragraphs.ElementAtOrDefault(idx - 1)
-                ?? throw new CliException($"Path not found: {path}")
-                {
-                    Code = "not_found",
-                    Suggestion = $"Use a paragraph path between /body/p[1] and /body/p[{Text.Paragraphs.Count}]."
-                };
-            return ToNode(para);
+            var node = ParagraphNode(paragraph);
+            if (depth > 0)
+                AddParagraphChildren(node, paragraph, depth);
+            return node;
+        }
+
+        if (TryGetTable(path, out var table, out var tableParagraph, out _))
+        {
+            var node = TableNode(tableParagraph, table);
+            if (depth > 0)
+                node.Children = TableCells(tableParagraph, table).Select(c => CellNode(tableParagraph, table, c, depth - 1)).ToList();
+            node.ChildCount = TableCells(tableParagraph, table).Count;
+            return node;
+        }
+
+        if (TryGetCell(path, out var cell, out var cellParagraph, out var cellTable))
+            return CellNode(cellParagraph, cellTable, cell, depth);
+
+        if (TryGetCellParagraph(path, out var cellPara, out var cpParagraph, out var cpTable, out var cpCell))
+            return CellParagraphNode(cpParagraph, cpTable, cpCell, cellPara);
+
+        if (TryGetFootnote(path, out var footnote, out var fnParagraph, out _))
+        {
+            var node = FootnoteNode(fnParagraph, footnote);
+            if (depth > 0)
+                node.Children = FootnoteParagraphs(footnote).Select(fp => FootnoteParagraphNode(fnParagraph, footnote, fp)).ToList();
+            node.ChildCount = FootnoteParagraphs(footnote).Count;
+            return node;
+        }
+
+        if (TryGetFootnoteParagraph(path, out var footnotePara, out var fpParagraph, out var fpFootnote))
+        {
+            return FootnoteParagraphNode(fpParagraph, fpFootnote, footnotePara);
         }
 
         throw new CliException($"Path not found: {path}")
         {
             Code = "not_found",
-            Suggestion = "HWP/HWPX read paths currently support / and /body/p[N]."
+            Suggestion = "Use /, /body/p[N], /body/p[N]/table[T]/cell[R,C]/p[K], or /body/p[N]/footnote[F]/p[K]."
         };
     }
 
@@ -344,27 +371,120 @@ $("pageNo").addEventListener("change", () => {
         var bracket = normalized.IndexOf('[');
         if (bracket >= 0) normalized = normalized[..bracket];
         if (normalized is "paragraph" or "p")
-            return Text.Paragraphs.Select(ToNode).ToList();
+            return ParagraphObjects().Select(ParagraphNode).ToList();
+        if (normalized == "table")
+            return ParagraphObjects().SelectMany(p => Tables(p).Select(t => TableNode(p, t))).ToList();
+        if (normalized == "cell")
+            return ParagraphObjects().SelectMany(p => Tables(p).SelectMany(t => TableCells(p, t).Select(c => CellNode(p, t, c, 0)))).ToList();
+        if (normalized == "footnote")
+            return ParagraphObjects().SelectMany(p => Footnotes(p).Select(f => FootnoteNode(p, f))).ToList();
         throw new CliException($"Unsupported HWP/HWPX selector: {selector}")
         {
             Code = "unsupported_selector",
-            Suggestion = "Use selector 'paragraph'."
+            Suggestion = "Use selector 'paragraph', 'table', 'cell', or 'footnote'."
         };
     }
 
     public List<string> Set(string path, Dictionary<string, string> properties)
     {
-        var paraIndex = ParseParagraphPath(path);
-        var unsupported = properties.Keys
-            .Where(k => !k.Equals("text", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        if (!properties.TryGetValue("text", out var text))
-            return unsupported.Count > 0 ? unsupported : ["text (required)"];
+        var operations = new List<JsonObject>();
+        var unsupported = new List<string>();
+        var charProps = BuildHwpCharProps(properties, unsupported);
+        var paraProps = BuildHwpParaProps(properties, unsupported);
 
-        var paragraphs = ParagraphTexts();
-        EnsureParagraphIndex(paraIndex, paragraphs.Count, path);
-        paragraphs[paraIndex] = text;
-        SaveParagraphs(paragraphs);
+        if (TryGetParagraph(path, out var paragraph))
+        {
+            int? formatEndOverride = null;
+            if (properties.TryGetValue("text", out var text))
+            {
+                formatEndOverride = text.Length;
+                operations.Add(new JsonObject
+                {
+                    ["kind"] = "replaceText",
+                    ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                    ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                    ["length"] = IntProp(paragraph, "charLength"),
+                    ["text"] = text,
+                });
+            }
+            AddFormatOperations(operations, paragraph, charProps, paraProps, formatEndOverride);
+        }
+        else if (TryGetCellParagraph(path, out var cellPara, out var paragraphForCell, out var tableForCell, out var cell))
+        {
+            int? formatEndOverride = null;
+            if (properties.TryGetValue("text", out var text))
+            {
+                formatEndOverride = text.Length;
+                operations.Add(new JsonObject
+                {
+                    ["kind"] = "replaceCellText",
+                    ["sectionIndex"] = IntProp(paragraphForCell, "sectionIndex"),
+                    ["paragraphIndex"] = IntProp(paragraphForCell, "paragraphIndex"),
+                    ["controlIndex"] = IntProp(tableForCell, "controlIndex"),
+                    ["cellIndex"] = IntProp(cell, "cellIndex"),
+                    ["cellParagraphIndex"] = IntProp(cellPara, "cellParagraphIndex"),
+                    ["length"] = IntProp(cellPara, "charLength"),
+                    ["text"] = text,
+                });
+            }
+            AddCellFormatOperations(operations, paragraphForCell, tableForCell, cell, cellPara, charProps, paraProps, formatEndOverride);
+        }
+        else if (TryGetCell(path, out var cellNode, out var paragraphForCellProps, out var tableForCellProps))
+        {
+            var cellProps = BuildHwpCellProps(properties, unsupported);
+            foreach (var key in properties.Keys.Where(k => !IsCellOnlyProp(k)))
+            {
+                if (!unsupported.Contains(key, StringComparer.OrdinalIgnoreCase))
+                    unsupported.Add(key);
+            }
+            if (cellProps.Count > 0)
+            {
+                operations.Add(new JsonObject
+                {
+                    ["kind"] = "setCellProperties",
+                    ["sectionIndex"] = IntProp(paragraphForCellProps, "sectionIndex"),
+                    ["paragraphIndex"] = IntProp(paragraphForCellProps, "paragraphIndex"),
+                    ["controlIndex"] = IntProp(tableForCellProps, "controlIndex"),
+                    ["cellIndex"] = IntProp(cellNode, "cellIndex"),
+                    ["props"] = cellProps,
+                });
+            }
+        }
+        else if (TryGetFootnoteParagraph(path, out var footnotePara, out var paragraphForFootnote, out var footnote))
+        {
+            foreach (var key in properties.Keys.Where(k => !k.Equals("text", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (!unsupported.Contains(key, StringComparer.OrdinalIgnoreCase))
+                    unsupported.Add(key);
+            }
+            if (properties.TryGetValue("text", out var text))
+            {
+                operations.Add(new JsonObject
+                {
+                    ["kind"] = "replaceFootnoteText",
+                    ["sectionIndex"] = IntProp(paragraphForFootnote, "sectionIndex"),
+                    ["paragraphIndex"] = IntProp(paragraphForFootnote, "paragraphIndex"),
+                    ["controlIndex"] = IntProp(footnote, "controlIndex"),
+                    ["footnoteParagraphIndex"] = IntProp(footnotePara, "footnoteParagraphIndex"),
+                    ["currentTextLength"] = TextProp(footnotePara, "text").Length,
+                    ["text"] = text,
+                });
+            }
+        }
+        else
+        {
+            throw PathNotFound(path);
+        }
+
+        if (operations.Count > 0)
+        {
+            RhwpBridgeRunner.Mutate(_filePath, _format.ToLowerInvariant(), operations);
+            InvalidateTextCache();
+        }
+        else if (properties.Count > 0 && unsupported.Count == 0)
+        {
+            unsupported.AddRange(properties.Keys);
+        }
         return unsupported;
     }
 
@@ -373,14 +493,51 @@ $("pageNo").addEventListener("change", () => {
         var normalizedType = type.Trim().ToLowerInvariant();
         if (normalizedType is "paragraph") normalizedType = "p";
         if (normalizedType == "p")
+        {
+            if (TryGetCell(parentPath, out var cell, out var paragraph, out var table))
+                return AddCellParagraph(parentPath, paragraph, table, cell, properties);
+            if (TryGetFootnote(parentPath, out var footnote, out var footnoteParagraph, out _))
+                return AddFootnoteParagraph(parentPath, footnoteParagraph, footnote, properties);
             return AddParagraph(parentPath, position, properties);
+        }
         if (normalizedType == "table")
             return AddTable(parentPath, properties);
+        if (normalizedType == "footnote")
+            return AddFootnote(parentPath, properties);
         throw Unsupported($"add {type}");
     }
 
     public string? Remove(string path)
     {
+        if (TryGetCellParagraph(path, out var cellPara, out var paragraph, out var table, out var cell))
+        {
+            RhwpBridgeRunner.Mutate(_filePath, _format.ToLowerInvariant(), [new JsonObject
+            {
+                ["kind"] = "removeCellParagraph",
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                ["controlIndex"] = IntProp(table, "controlIndex"),
+                ["cellIndex"] = IntProp(cell, "cellIndex"),
+                ["cellParagraphIndex"] = IntProp(cellPara, "cellParagraphIndex"),
+            }]);
+            InvalidateTextCache();
+            return null;
+        }
+
+        if (TryGetFootnoteParagraph(path, out var footnotePara, out var footnoteParagraph, out var footnote))
+        {
+            RhwpBridgeRunner.Mutate(_filePath, _format.ToLowerInvariant(), [new JsonObject
+            {
+                ["kind"] = "removeFootnoteParagraph",
+                ["sectionIndex"] = IntProp(footnoteParagraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(footnoteParagraph, "paragraphIndex"),
+                ["controlIndex"] = IntProp(footnote, "controlIndex"),
+                ["footnoteParagraphIndex"] = IntProp(footnotePara, "footnoteParagraphIndex"),
+            }]);
+            InvalidateTextCache();
+            return null;
+        }
+
         var paraIndex = ParseParagraphPath(path);
         var paragraphs = ParagraphTexts();
         EnsureParagraphIndex(paraIndex, paragraphs.Count, path);
@@ -427,9 +584,22 @@ $("pageNo").addEventListener("change", () => {
         SaveParagraphs(paragraphs);
         return $"/body/p[{insertIndex + 1}]";
     }
-    public string Raw(string partPath, int? startRow = null, int? endRow = null, HashSet<string>? cols = null) => throw Unsupported("raw");
-    public void RawSet(string partPath, string xpath, string action, string? xml) => throw Unsupported("raw-set");
-    public (string RelId, string PartPath) AddPart(string parentPartPath, string partType, Dictionary<string, string>? properties = null) => throw Unsupported("add-part");
+    public string Raw(string partPath, int? startRow = null, int? endRow = null, HashSet<string>? cols = null)
+        => _format == "HWPX" ? RawHwpx(partPath) : RawHwp(partPath);
+
+    public void RawSet(string partPath, string xpath, string action, string? xml)
+    {
+        if (_format != "HWPX")
+            throw UnsupportedRawSet();
+        RawSetHwpx(partPath, xpath, action, xml);
+    }
+
+    public (string RelId, string PartPath) AddPart(string parentPartPath, string partType, Dictionary<string, string>? properties = null)
+        => throw new CliException("HWP/HWPX add-part is not supported. HWPX raw-set can modify existing XML ZIP entries only; HWP raw streams are read-only.")
+        {
+            Code = "unsupported_operation",
+            Suggestion = "Use HWPX raw-set on /hwpx/...xml for existing XML entries, or use semantic add/set commands."
+        };
     public List<ValidationError> Validate()
     {
         var response = RhwpBridgeRunner.Validate(_filePath);
@@ -462,7 +632,494 @@ $("pageNo").addEventListener("change", () => {
 
     private ExtractedText Text => _text ??= ExtractText();
 
-    private void InvalidateTextCache() => _text = null;
+    private JsonObject Tree => _tree ??= RhwpBridgeRunner.InspectTree(_filePath).Tree
+        ?? throw new CliException("rhwp bridge did not return an inspection tree.")
+        {
+            Code = "corrupt_file",
+            Suggestion = "Verify the HWP/HWPX file can be opened and is not corrupted."
+        };
+
+    private void InvalidateTextCache()
+    {
+        _text = null;
+        _tree = null;
+    }
+
+    private List<JsonObject> ParagraphObjects()
+        => (Tree["paragraphs"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+
+    private bool TryGetParagraph(string path, out JsonObject paragraph)
+    {
+        paragraph = new JsonObject();
+        var match = Regex.Match(path, @"^/body/p\[(\d+)\]$", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            var bodyIndex = int.Parse(match.Groups[1].Value);
+            paragraph = ParagraphObjects().FirstOrDefault(p => IntProp(p, "bodyIndex") == bodyIndex) ?? new JsonObject();
+            return paragraph.Count > 0;
+        }
+
+        match = Regex.Match(path, @"^/section\[(\d+)\]/p\[(\d+)\]$", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            var sectionIndex = int.Parse(match.Groups[1].Value);
+            var paragraphIndex = int.Parse(match.Groups[2].Value);
+            paragraph = ParagraphObjects().FirstOrDefault(p =>
+                IntProp(p, "sectionIndex") == sectionIndex
+                && IntProp(p, "paragraphIndex") == paragraphIndex) ?? new JsonObject();
+            return paragraph.Count > 0;
+        }
+
+        return false;
+    }
+
+    private bool TryGetTable(string path, out JsonObject table, out JsonObject paragraph, out int tableOrdinal)
+    {
+        table = new JsonObject();
+        paragraph = new JsonObject();
+        tableOrdinal = 0;
+        var match = Regex.Match(path, @"^/body/p\[(\d+)\]/table\[(\d+)\]$", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            if (!TryGetParagraph($"/body/p[{match.Groups[1].Value}]", out paragraph)) return false;
+            tableOrdinal = int.Parse(match.Groups[2].Value);
+            table = Tables(paragraph).ElementAtOrDefault(tableOrdinal - 1) ?? new JsonObject();
+            return table.Count > 0;
+        }
+
+        match = Regex.Match(path, @"^/section\[(\d+)\]/p\[(\d+)\]/control\[(\d+)\]$", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            if (!TryGetParagraph($"/section[{match.Groups[1].Value}]/p[{match.Groups[2].Value}]", out paragraph)) return false;
+            var controlIndex = int.Parse(match.Groups[3].Value);
+            table = Tables(paragraph).FirstOrDefault(t => IntProp(t, "controlIndex") == controlIndex) ?? new JsonObject();
+            return table.Count > 0;
+        }
+
+        return false;
+    }
+
+    private bool TryGetCell(string path, out JsonObject cell, out JsonObject paragraph, out JsonObject table)
+    {
+        cell = new JsonObject();
+        paragraph = new JsonObject();
+        table = new JsonObject();
+        var match = Regex.Match(path, @"^(/body/p\[\d+\]/table\[\d+\])/cell\[(\d+),(\d+)\]$", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            if (!TryGetTable(match.Groups[1].Value, out table, out paragraph, out _)) return false;
+            var row = int.Parse(match.Groups[2].Value);
+            var col = int.Parse(match.Groups[3].Value);
+            cell = TableCells(paragraph, table).FirstOrDefault(c => IntProp(c, "row") == row && IntProp(c, "col") == col) ?? new JsonObject();
+            return cell.Count > 0;
+        }
+
+        match = Regex.Match(path, @"^(/section\[\d+\]/p\[\d+\]/control\[\d+\])/cell\[(\d+)\]$", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            if (!TryGetTable(match.Groups[1].Value, out table, out paragraph, out _)) return false;
+            var cellIndex = int.Parse(match.Groups[2].Value);
+            cell = TableCells(paragraph, table).FirstOrDefault(c => IntProp(c, "cellIndex") == cellIndex) ?? new JsonObject();
+            return cell.Count > 0;
+        }
+
+        return false;
+    }
+
+    private bool TryGetCellParagraph(string path, out JsonObject cellPara, out JsonObject paragraph, out JsonObject table, out JsonObject cell)
+    {
+        cellPara = new JsonObject();
+        paragraph = new JsonObject();
+        table = new JsonObject();
+        cell = new JsonObject();
+        var match = Regex.Match(path, @"^(.+/cell\[(?:\d+,\d+|\d+)\])/p\[(\d+)\]$", RegexOptions.IgnoreCase);
+        if (!match.Success || !TryGetCell(match.Groups[1].Value, out cell, out paragraph, out table)) return false;
+        var paraIndex = int.Parse(match.Groups[2].Value);
+        var isAdvanced = match.Groups[1].Value.StartsWith("/section[", StringComparison.OrdinalIgnoreCase);
+        cellPara = CellParagraphs(cell).FirstOrDefault(p =>
+            IntProp(p, "cellParagraphIndex") == (isAdvanced ? paraIndex : paraIndex - 1)) ?? new JsonObject();
+        return cellPara.Count > 0;
+    }
+
+    private bool TryGetFootnote(string path, out JsonObject footnote, out JsonObject paragraph, out int footnoteOrdinal)
+    {
+        footnote = new JsonObject();
+        paragraph = new JsonObject();
+        footnoteOrdinal = 0;
+        var match = Regex.Match(path, @"^/body/p\[(\d+)\]/footnote\[(\d+)\]$", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            if (!TryGetParagraph($"/body/p[{match.Groups[1].Value}]", out paragraph)) return false;
+            footnoteOrdinal = int.Parse(match.Groups[2].Value);
+            footnote = Footnotes(paragraph).ElementAtOrDefault(footnoteOrdinal - 1) ?? new JsonObject();
+            return footnote.Count > 0;
+        }
+
+        match = Regex.Match(path, @"^/section\[(\d+)\]/p\[(\d+)\]/control\[(\d+)\]$", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            if (!TryGetParagraph($"/section[{match.Groups[1].Value}]/p[{match.Groups[2].Value}]", out paragraph)) return false;
+            var controlIndex = int.Parse(match.Groups[3].Value);
+            footnote = Footnotes(paragraph).FirstOrDefault(f => IntProp(f, "controlIndex") == controlIndex) ?? new JsonObject();
+            return footnote.Count > 0;
+        }
+
+        return false;
+    }
+
+    private bool TryGetFootnoteParagraph(string path, out JsonObject footnotePara, out JsonObject paragraph, out JsonObject footnote)
+    {
+        footnotePara = new JsonObject();
+        paragraph = new JsonObject();
+        footnote = new JsonObject();
+        var match = Regex.Match(path, @"^(.+/footnote\[\d+\])/p\[(\d+)\]$", RegexOptions.IgnoreCase);
+        if (!match.Success || !TryGetFootnote(match.Groups[1].Value, out footnote, out paragraph, out _)) return false;
+        var paraIndex = int.Parse(match.Groups[2].Value);
+        footnotePara = FootnoteParagraphs(footnote).FirstOrDefault(p => IntProp(p, "footnoteParagraphIndex") == paraIndex - 1) ?? new JsonObject();
+        return footnotePara.Count > 0;
+    }
+
+    private static List<JsonObject> Tables(JsonObject paragraph)
+        => (paragraph["tables"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+
+    private static List<JsonObject> TableCells(JsonObject paragraph, JsonObject table)
+        => (table["cells"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+
+    private static List<JsonObject> CellParagraphs(JsonObject cell)
+        => (cell["paragraphs"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+
+    private static List<JsonObject> Footnotes(JsonObject paragraph)
+        => (paragraph["footnotes"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+
+    private static List<JsonObject> FootnoteParagraphs(JsonObject footnote)
+        => (footnote["paragraphs"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+
+    private void AddParagraphChildren(DocumentNode node, JsonObject paragraph, int depth)
+    {
+        var children = new List<DocumentNode>();
+        children.AddRange(Tables(paragraph).Select(t => TableNode(paragraph, t)));
+        children.AddRange(Footnotes(paragraph).Select(f => FootnoteNode(paragraph, f)));
+        node.Children = children;
+        node.ChildCount = children.Count;
+        if (depth <= 1) return;
+
+        foreach (var tableNode in node.Children.Where(c => c.Type == "table"))
+        {
+            if (TryGetTable(tableNode.Path, out var table, out var p, out _))
+                tableNode.Children = TableCells(p, table).Select(c => CellNode(p, table, c, depth - 2)).ToList();
+        }
+        foreach (var footnoteNode in node.Children.Where(c => c.Type == "footnote"))
+        {
+            if (TryGetFootnote(footnoteNode.Path, out var footnote, out var p, out _))
+                footnoteNode.Children = FootnoteParagraphs(footnote).Select(fp => FootnoteParagraphNode(p, footnote, fp)).ToList();
+        }
+    }
+
+    private static DocumentNode ParagraphNode(JsonObject paragraph)
+    {
+        var text = TextProp(paragraph, "text");
+        return new DocumentNode
+        {
+            Path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]",
+            Type = "paragraph",
+            Text = text,
+            Preview = text.Length <= 80 ? text : text[..77] + "...",
+            ChildCount = Tables(paragraph).Count + Footnotes(paragraph).Count,
+            Format =
+            {
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                ["charLength"] = IntProp(paragraph, "charLength"),
+                ["char"] = JsonText(paragraph["charFormat"]),
+                ["para"] = JsonText(paragraph["paraFormat"]),
+            }
+        };
+    }
+
+    private static DocumentNode TableNode(JsonObject paragraph, JsonObject table)
+    {
+        var ordinal = Tables(paragraph).FindIndex(t => ReferenceEquals(t, table)) + 1;
+        return new DocumentNode
+        {
+            Path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]/table[{ordinal}]",
+            Type = "table",
+            ChildCount = IntProp(table, "cellCount"),
+            Format =
+            {
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                ["controlIndex"] = IntProp(table, "controlIndex"),
+                ["rows"] = IntProp(table, "rowCount"),
+                ["cols"] = IntProp(table, "colCount"),
+                ["properties"] = JsonText(table["properties"]),
+            }
+        };
+    }
+
+    private static DocumentNode CellNode(JsonObject paragraph, JsonObject table, JsonObject cell, int depth)
+    {
+        var tableOrdinal = Tables(paragraph).FindIndex(t => ReferenceEquals(t, table)) + 1;
+        var children = depth > 0
+            ? CellParagraphs(cell).Select(cp => CellParagraphNode(paragraph, table, cell, cp)).ToList()
+            : [];
+        return new DocumentNode
+        {
+            Path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]/table[{tableOrdinal}]/cell[{IntProp(cell, "row")},{IntProp(cell, "col")}]",
+            Type = "cell",
+            Text = string.Join(Environment.NewLine, CellParagraphs(cell).Select(p => TextProp(p, "text"))),
+            ChildCount = CellParagraphs(cell).Count,
+            Children = children,
+            Format =
+            {
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                ["controlIndex"] = IntProp(table, "controlIndex"),
+                ["cellIndex"] = IntProp(cell, "cellIndex"),
+                ["row"] = IntProp(cell, "row"),
+                ["col"] = IntProp(cell, "col"),
+                ["properties"] = JsonText(cell["properties"]),
+            }
+        };
+    }
+
+    private static DocumentNode CellParagraphNode(JsonObject paragraph, JsonObject table, JsonObject cell, JsonObject cellPara)
+    {
+        var tableOrdinal = Tables(paragraph).FindIndex(t => ReferenceEquals(t, table)) + 1;
+        var text = TextProp(cellPara, "text");
+        return new DocumentNode
+        {
+            Path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]/table[{tableOrdinal}]/cell[{IntProp(cell, "row")},{IntProp(cell, "col")}]/p[{IntProp(cellPara, "cellParagraphIndex") + 1}]",
+            Type = "paragraph",
+            Text = text,
+            Preview = text.Length <= 80 ? text : text[..77] + "...",
+            Format =
+            {
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                ["controlIndex"] = IntProp(table, "controlIndex"),
+                ["cellIndex"] = IntProp(cell, "cellIndex"),
+                ["cellParagraphIndex"] = IntProp(cellPara, "cellParagraphIndex"),
+                ["charLength"] = IntProp(cellPara, "charLength"),
+                ["char"] = JsonText(cellPara["charFormat"]),
+                ["para"] = JsonText(cellPara["paraFormat"]),
+            }
+        };
+    }
+
+    private static DocumentNode FootnoteNode(JsonObject paragraph, JsonObject footnote)
+    {
+        var ordinal = Footnotes(paragraph).FindIndex(f => ReferenceEquals(f, footnote)) + 1;
+        return new DocumentNode
+        {
+            Path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]/footnote[{ordinal}]",
+            Type = "footnote",
+            Text = string.Join(Environment.NewLine, FootnoteParagraphs(footnote).Select(p => TextProp(p, "text"))),
+            ChildCount = FootnoteParagraphs(footnote).Count,
+            Format =
+            {
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                ["controlIndex"] = IntProp(footnote, "controlIndex"),
+                ["number"] = IntProp(footnote, "number"),
+            }
+        };
+    }
+
+    private static DocumentNode FootnoteParagraphNode(JsonObject paragraph, JsonObject footnote, JsonObject footnotePara)
+    {
+        var ordinal = Footnotes(paragraph).FindIndex(f => ReferenceEquals(f, footnote)) + 1;
+        var text = TextProp(footnotePara, "text");
+        return new DocumentNode
+        {
+            Path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]/footnote[{ordinal}]/p[{IntProp(footnotePara, "footnoteParagraphIndex") + 1}]",
+            Type = "paragraph",
+            Text = text,
+            Preview = text.Length <= 80 ? text : text[..77] + "...",
+            Format =
+            {
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                ["controlIndex"] = IntProp(footnote, "controlIndex"),
+                ["footnoteParagraphIndex"] = IntProp(footnotePara, "footnoteParagraphIndex"),
+            }
+        };
+    }
+
+    private static int IntProp(JsonObject obj, string name)
+        => obj[name]?.GetValue<int>() ?? 0;
+
+    private static string TextProp(JsonObject obj, string name)
+        => obj[name]?.GetValue<string>() ?? "";
+
+    private static string? JsonText(JsonNode? node)
+        => node == null ? null : node.ToJsonString();
+
+    private static JsonObject BuildHwpCharProps(Dictionary<string, string> properties, List<string> unsupported)
+    {
+        var result = new JsonObject();
+        foreach (var (key, value) in properties)
+        {
+            switch (key.ToLowerInvariant())
+            {
+                case "text":
+                case "alignment":
+                case "align":
+                case "verticalalign":
+                case "vertical-align":
+                case "textdirection":
+                case "text-direction":
+                    break;
+                case "bold":
+                case "italic":
+                case "underline":
+                    result[key.ToLowerInvariant()] = ParseBool(value);
+                    break;
+                case "color":
+                    result["textColor"] = value;
+                    break;
+                case "size":
+                    result["fontSize"] = value;
+                    break;
+                case "font":
+                    result["fontFamily"] = value;
+                    break;
+                case "style":
+                    result["style"] = value;
+                    break;
+                default:
+                    unsupported.Add(key);
+                    break;
+            }
+        }
+        return result;
+    }
+
+    private static JsonObject BuildHwpParaProps(Dictionary<string, string> properties, List<string> unsupported)
+    {
+        var result = new JsonObject();
+        foreach (var (key, value) in properties)
+        {
+            switch (key.ToLowerInvariant())
+            {
+                case "alignment":
+                case "align":
+                    result["alignment"] = value;
+                    break;
+            }
+        }
+        return result;
+    }
+
+    private static JsonObject BuildHwpCellProps(Dictionary<string, string> properties, List<string> unsupported)
+    {
+        var result = new JsonObject();
+        foreach (var (key, value) in properties)
+        {
+            switch (key.ToLowerInvariant())
+            {
+                case "verticalalign":
+                case "vertical-align":
+                    result["verticalAlign"] = value;
+                    break;
+                case "textdirection":
+                case "text-direction":
+                    result["textDirection"] = value;
+                    break;
+                case "text":
+                case "bold":
+                case "italic":
+                case "underline":
+                case "color":
+                case "size":
+                case "font":
+                case "alignment":
+                case "align":
+                case "style":
+                    break;
+                default:
+                    unsupported.Add(key);
+                    break;
+            }
+        }
+        return result;
+    }
+
+    private static bool ParseBool(string value)
+        => value.Equals("true", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("1", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("yes", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("on", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsCellOnlyProp(string key)
+        => key.Equals("verticalAlign", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("vertical-align", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("textDirection", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("text-direction", StringComparison.OrdinalIgnoreCase);
+
+    private static void AddFormatOperations(List<JsonObject> operations, JsonObject paragraph, JsonObject charProps, JsonObject paraProps, int? charEndOverride = null)
+    {
+        if (charProps.Count > 0)
+        {
+            operations.Add(new JsonObject
+            {
+                ["kind"] = "applyCharFormat",
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                ["end"] = charEndOverride ?? IntProp(paragraph, "charLength"),
+                ["props"] = charProps,
+            });
+        }
+
+        if (paraProps.Count > 0)
+        {
+            operations.Add(new JsonObject
+            {
+                ["kind"] = "applyParaFormat",
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                ["props"] = paraProps,
+            });
+        }
+    }
+
+    private static void AddCellFormatOperations(List<JsonObject> operations, JsonObject paragraph, JsonObject table, JsonObject cell, JsonObject cellPara, JsonObject charProps, JsonObject paraProps, int? charEndOverride = null)
+    {
+        if (charProps.Count > 0)
+        {
+            operations.Add(new JsonObject
+            {
+                ["kind"] = "applyCellCharFormat",
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                ["controlIndex"] = IntProp(table, "controlIndex"),
+                ["cellIndex"] = IntProp(cell, "cellIndex"),
+                ["cellParagraphIndex"] = IntProp(cellPara, "cellParagraphIndex"),
+                ["end"] = charEndOverride ?? IntProp(cellPara, "charLength"),
+                ["props"] = charProps,
+            });
+        }
+
+        if (paraProps.Count > 0)
+        {
+            operations.Add(new JsonObject
+            {
+                ["kind"] = "applyCellParaFormat",
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+                ["controlIndex"] = IntProp(table, "controlIndex"),
+                ["cellIndex"] = IntProp(cell, "cellIndex"),
+                ["cellParagraphIndex"] = IntProp(cellPara, "cellParagraphIndex"),
+                ["props"] = paraProps,
+            });
+        }
+    }
+
+    private static CliException PathNotFound(string path)
+        => new($"Path not found: {path}")
+        {
+            Code = "not_found",
+            Suggestion = "Use /body/p[N], /body/p[N]/table[T]/cell[R,C]/p[K], or /body/p[N]/footnote[F]/p[K]."
+        };
 
     private string AddParagraph(string parentPath, InsertPosition? position, Dictionary<string, string> properties)
     {
@@ -492,28 +1149,81 @@ $("pageNo").addEventListener("change", () => {
 
     private string AddTable(string parentPath, Dictionary<string, string> properties)
     {
-        var paraIndex = ParseParagraphPath(parentPath);
-        var paragraphs = ParagraphTexts();
-        if (paragraphs.Count == 0) paragraphs.Add("");
-        EnsureParagraphIndex(paraIndex, paragraphs.Count, parentPath);
+        if (!TryGetParagraph(parentPath, out var paragraph))
+            throw PathNotFound(parentPath);
 
         var rows = ParsePositiveInt(properties, "rows");
         var cols = ParsePositiveInt(properties, "cols");
+        var nextOrdinal = Tables(paragraph).Count + 1;
         var operations = new List<JsonObject>
         {
-            RebuildParagraphsOperation(paragraphs),
             new()
             {
                 ["kind"] = "createTable",
-                ["sectionIndex"] = 0,
-                ["paragraphIndex"] = paraIndex,
+                ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+                ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
                 ["rows"] = rows,
                 ["cols"] = cols,
             }
         };
         RhwpBridgeRunner.Mutate(_filePath, _format.ToLowerInvariant(), operations);
         InvalidateTextCache();
-        return $"{parentPath}/table[1]";
+        return $"/body/p[{IntProp(paragraph, "bodyIndex")}]/table[{nextOrdinal}]";
+    }
+
+    private string AddCellParagraph(string parentPath, JsonObject paragraph, JsonObject table, JsonObject cell, Dictionary<string, string> properties)
+    {
+        var text = properties.TryGetValue("text", out var value) ? value : "";
+        var currentCount = Math.Max(1, CellParagraphs(cell).Count);
+        RhwpBridgeRunner.Mutate(_filePath, _format.ToLowerInvariant(), [new JsonObject
+        {
+            ["kind"] = "insertCellParagraph",
+            ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+            ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+            ["controlIndex"] = IntProp(table, "controlIndex"),
+            ["cellIndex"] = IntProp(cell, "cellIndex"),
+            ["cellParagraphIndex"] = currentCount - 1,
+            ["text"] = text,
+        }]);
+        InvalidateTextCache();
+        return $"{parentPath}/p[{currentCount + 1}]";
+    }
+
+    private string AddFootnote(string parentPath, Dictionary<string, string> properties)
+    {
+        if (!TryGetParagraph(parentPath, out var paragraph))
+            throw PathNotFound(parentPath);
+
+        var text = properties.TryGetValue("text", out var value) ? value : "";
+        var currentCount = Footnotes(paragraph).Count;
+        RhwpBridgeRunner.Mutate(_filePath, _format.ToLowerInvariant(), [new JsonObject
+        {
+            ["kind"] = "insertFootnote",
+            ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+            ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+            ["charOffset"] = IntProp(paragraph, "charLength"),
+            ["text"] = text,
+        }]);
+        InvalidateTextCache();
+        return $"/body/p[{IntProp(paragraph, "bodyIndex")}]/footnote[{currentCount + 1}]";
+    }
+
+    private string AddFootnoteParagraph(string parentPath, JsonObject paragraph, JsonObject footnote, Dictionary<string, string> properties)
+    {
+        var text = properties.TryGetValue("text", out var value) ? value : "";
+        var currentCount = Math.Max(1, FootnoteParagraphs(footnote).Count);
+        RhwpBridgeRunner.Mutate(_filePath, _format.ToLowerInvariant(), [new JsonObject
+        {
+            ["kind"] = "insertFootnoteParagraph",
+            ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+            ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+            ["controlIndex"] = IntProp(footnote, "controlIndex"),
+            ["footnoteParagraphIndex"] = currentCount - 1,
+            ["text"] = text,
+        }]);
+        InvalidateTextCache();
+        var footnoteOrdinal = Footnotes(paragraph).FindIndex(f => ReferenceEquals(f, footnote)) + 1;
+        return $"/body/p[{IntProp(paragraph, "bodyIndex")}]/footnote[{footnoteOrdinal}]/p[{currentCount + 1}]";
     }
 
     private List<string> ParagraphTexts()
@@ -598,6 +1308,321 @@ $("pageNo").addEventListener("change", () => {
         }
         return value;
     }
+
+    private string RawHwpx(string partPath)
+    {
+        var entryPath = NormalizeHwpxPartPath(partPath);
+        using var zip = ZipFile.OpenRead(_filePath);
+        if (entryPath.Length == 0)
+        {
+            return string.Join(Environment.NewLine, zip.Entries
+                .OrderBy(e => e.FullName, StringComparer.OrdinalIgnoreCase)
+                .Select(e => $"/hwpx/{e.FullName}\t{e.Length} bytes"));
+        }
+
+        var entry = zip.GetEntry(entryPath)
+            ?? throw new CliException($"HWPX raw part not found: /hwpx/{entryPath}")
+            {
+                Code = "not_found",
+                Suggestion = "Run raw <file.hwpx> /hwpx to list available ZIP entries."
+            };
+        using var stream = entry.Open();
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    private void RawSetHwpx(string partPath, string xpath, string action, string? xml)
+    {
+        var entryPath = NormalizeHwpxPartPath(partPath);
+        if (entryPath.Length == 0 || !entryPath.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new CliException("HWPX raw-set only supports existing XML ZIP entries under /hwpx.")
+            {
+                Code = "unsupported_operation",
+                Suggestion = "Use a path such as /hwpx/Contents/section0.xml."
+            };
+        }
+
+        var tempPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_filePath)) ?? Directory.GetCurrentDirectory(), $".{Path.GetFileName(_filePath)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            var matched = false;
+            using (var source = ZipFile.OpenRead(_filePath))
+            using (var target = ZipFile.Open(tempPath, ZipArchiveMode.Create))
+            {
+                foreach (var sourceEntry in source.Entries)
+                {
+                    var targetEntry = target.CreateEntry(sourceEntry.FullName, CompressionLevel.Optimal);
+                    using var sourceStream = sourceEntry.Open();
+                    using var targetStream = targetEntry.Open();
+                    if (sourceEntry.FullName.Equals(entryPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matched = true;
+                        var xdoc = XDocument.Load(sourceStream, LoadOptions.PreserveWhitespace);
+                        ExecuteRawXml(xdoc, xpath, action, xml);
+                        using var writer = XmlWriter.Create(targetStream, new XmlWriterSettings
+                        {
+                            Encoding = new UTF8Encoding(false),
+                            OmitXmlDeclaration = xdoc.Declaration == null,
+                            Indent = false
+                        });
+                        xdoc.Save(writer);
+                    }
+                    else
+                    {
+                        sourceStream.CopyTo(targetStream);
+                    }
+                }
+            }
+
+            if (!matched)
+                throw new CliException($"HWPX raw part not found: /hwpx/{entryPath}")
+                {
+                    Code = "not_found",
+                    Suggestion = "Run raw <file.hwpx> /hwpx to list available ZIP entries."
+                };
+
+            File.Move(tempPath, _filePath, overwrite: true);
+            InvalidateTextCache();
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+            }
+            catch
+            {
+                // Best-effort cleanup only.
+            }
+        }
+    }
+
+    private string RawHwp(string partPath)
+    {
+        var storagePath = NormalizeHwpPartPath(partPath);
+        using var root = RootStorage.OpenRead(_filePath, StorageModeFlags.None);
+        if (storagePath.Length == 0)
+            return string.Join(Environment.NewLine, EnumerateCfbEntries(root, ""));
+
+        var parts = storagePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        Storage current = root;
+        for (var i = 0; i < parts.Length - 1; i++)
+        {
+            if (!current.TryOpenStorage(parts[i], out var next))
+                throw HwpRawNotFound(partPath);
+            current = next;
+        }
+
+        var streamName = parts[^1];
+        if (!current.TryOpenStream(streamName, out var stream))
+            throw HwpRawNotFound(partPath);
+
+        using (stream)
+        using (var ms = new MemoryStream())
+        {
+            stream.CopyTo(ms);
+            var bytes = ms.ToArray();
+            var text = TryDecodeText(bytes);
+            if (text != null) return text;
+            return string.Join(Environment.NewLine, [
+                $"path: /hwp/{storagePath}",
+                $"bytes: {bytes.Length}",
+                "encoding: base64",
+                Convert.ToBase64String(bytes)
+            ]);
+        }
+    }
+
+    private static string NormalizeHwpxPartPath(string partPath)
+    {
+        var path = partPath.Trim();
+        if (path.Equals("/", StringComparison.Ordinal) || path.Equals("/hwpx", StringComparison.OrdinalIgnoreCase))
+            return "";
+        if (!path.StartsWith("/hwpx/", StringComparison.OrdinalIgnoreCase))
+            throw new CliException($"Unsupported HWPX raw path: {partPath}")
+            {
+                Code = "not_found",
+                Suggestion = "Use /hwpx to list entries or /hwpx/<zip-entry> to read one."
+            };
+        return path["/hwpx/".Length..];
+    }
+
+    private static string NormalizeHwpPartPath(string partPath)
+    {
+        var path = partPath.Trim();
+        if (path.Equals("/", StringComparison.Ordinal) || path.Equals("/hwp", StringComparison.OrdinalIgnoreCase))
+            return "";
+        if (!path.StartsWith("/hwp/", StringComparison.OrdinalIgnoreCase))
+            throw new CliException($"Unsupported HWP raw path: {partPath}")
+            {
+                Code = "not_found",
+                Suggestion = "Use /hwp to list CFB streams or /hwp/<storage>/<stream> to read one."
+            };
+        return path["/hwp/".Length..];
+    }
+
+    private static IEnumerable<string> EnumerateCfbEntries(Storage storage, string prefix)
+    {
+        foreach (var entry in storage.EnumerateEntries().OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var path = string.IsNullOrEmpty(prefix) ? entry.Name : $"{prefix}/{entry.Name}";
+            var byteCount = 0L;
+            if (entry.Type == EntryType.Stream && storage.TryOpenStream(entry.Name, out var entryStream))
+            {
+                using (entryStream)
+                    byteCount = entryStream.Length;
+            }
+            yield return $"/hwp/{path}\t{entry.Type.ToString().ToLowerInvariant()}\t{byteCount} bytes";
+            if (entry.Type == EntryType.Storage && storage.TryOpenStorage(entry.Name, out var child))
+            {
+                foreach (var nested in EnumerateCfbEntries(child, path))
+                    yield return nested;
+            }
+        }
+    }
+
+    private static string? TryDecodeText(byte[] bytes)
+    {
+        if (bytes.Length == 0) return "";
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            return Encoding.Unicode.GetString(bytes).TrimEnd('\0');
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            return Encoding.BigEndianUnicode.GetString(bytes).TrimEnd('\0');
+        var controlCount = bytes.Count(b => b < 0x09 || (b > 0x0D && b < 0x20));
+        if (controlCount == 0)
+            return Encoding.UTF8.GetString(bytes).TrimEnd('\0');
+        return null;
+    }
+
+    private static CliException HwpRawNotFound(string partPath)
+        => new($"HWP raw stream not found: {partPath}")
+        {
+            Code = "not_found",
+            Suggestion = "Run raw <file.hwp> /hwp to list available CFB streams."
+        };
+
+    private static CliException UnsupportedRawSet()
+        => new("HWP raw-set is not supported. HWP CFB streams are exposed as read-only raw data.")
+        {
+            Code = "unsupported_operation",
+            Suggestion = "Use raw <file.hwp> /hwp/<stream> for read-only inspection."
+        };
+
+    private static void ExecuteRawXml(XDocument xdoc, string xpath, string action, string? xml)
+    {
+        var nsManager = BuildNamespaceManager(xdoc);
+        var nodes = xdoc.XPathSelectElements(xpath, nsManager).ToList();
+        if (nodes.Count == 0)
+            throw new CliException($"raw-set: XPath matched no elements: {xpath}")
+            {
+                Code = "not_found",
+                Suggestion = "Use raw first to inspect namespaces and target XML."
+            };
+
+        foreach (var node in nodes)
+        {
+            switch (action.ToLowerInvariant())
+            {
+                case "append":
+                    RequireXml(xml, action);
+                    foreach (var el in ParseXmlFragment(xml!, xdoc))
+                        node.Add(el);
+                    break;
+                case "prepend":
+                    RequireXml(xml, action);
+                    foreach (var el in ParseXmlFragment(xml!, xdoc).AsEnumerable().Reverse())
+                        node.AddFirst(el);
+                    break;
+                case "insertbefore" or "before":
+                    RequireXml(xml, action);
+                    foreach (var el in ParseXmlFragment(xml!, xdoc).AsEnumerable().Reverse())
+                        node.AddBeforeSelf(el);
+                    break;
+                case "insertafter" or "after":
+                    RequireXml(xml, action);
+                    foreach (var el in ParseXmlFragment(xml!, xdoc))
+                        node.AddAfterSelf(el);
+                    break;
+                case "replace":
+                    RequireXml(xml, action);
+                    node.ReplaceWith(ParseXmlFragment(xml!, xdoc).ToArray());
+                    break;
+                case "remove" or "delete":
+                    node.Remove();
+                    break;
+                case "setattr":
+                    RequireXml(xml, action);
+                    SetRawAttribute(node, xml!, nsManager);
+                    break;
+                default:
+                    throw InvalidRawSetArgument($"Unknown action: {action}. Supported: append, prepend, insertbefore, insertafter, replace, remove, setattr");
+            }
+        }
+    }
+
+    private static void RequireXml(string? xml, string action)
+    {
+        if (xml == null)
+            throw InvalidRawSetArgument($"--xml is required for {action}");
+    }
+
+    private static List<XElement> ParseXmlFragment(string xml, XDocument contextDoc)
+    {
+        var namespaceAttributes = contextDoc.Root?.Attributes().Where(a => a.IsNamespaceDeclaration).ToList() ?? [];
+        var declarations = string.Join(" ", namespaceAttributes.Select(a =>
+            a.Name.Namespace == XNamespace.Xmlns
+                ? $"xmlns:{a.Name.LocalName}=\"{a.Value}\""
+                : $"xmlns=\"{a.Value}\""));
+        var defaultNamespace = contextDoc.Root?.Name.NamespaceName;
+        if (!string.IsNullOrEmpty(defaultNamespace) && !declarations.Contains("xmlns=", StringComparison.Ordinal))
+            declarations += $" xmlns=\"{defaultNamespace}\"";
+        var wrapped = $"<_root {declarations}>{xml}</_root>";
+        return XDocument.Parse(wrapped).Root!.Elements().ToList();
+    }
+
+    private static XmlNamespaceManager BuildNamespaceManager(XDocument xdoc)
+    {
+        var manager = new XmlNamespaceManager(new NameTable());
+        if (xdoc.Root != null)
+        {
+            if (!string.IsNullOrEmpty(xdoc.Root.Name.NamespaceName))
+                manager.AddNamespace("default", xdoc.Root.Name.NamespaceName);
+            foreach (var attr in xdoc.Root.Attributes().Where(a => a.IsNamespaceDeclaration))
+            {
+                var prefix = attr.Name.Namespace == XNamespace.Xmlns ? attr.Name.LocalName : "default";
+                manager.AddNamespace(prefix, attr.Value);
+            }
+        }
+        return manager;
+    }
+
+    private static void SetRawAttribute(XElement node, string spec, XmlNamespaceManager nsManager)
+    {
+        var eq = spec.IndexOf('=');
+        if (eq <= 0) throw InvalidRawSetArgument("setattr format: name=value");
+        var name = spec[..eq];
+        var value = spec[(eq + 1)..];
+        var colon = name.IndexOf(':');
+        if (colon > 0)
+        {
+            var prefix = name[..colon];
+            var local = name[(colon + 1)..];
+            var ns = nsManager.LookupNamespace(prefix);
+            node.SetAttributeValue(ns == null ? name : XName.Get(local, ns), value);
+        }
+        else
+        {
+            node.SetAttributeValue(name, value);
+        }
+    }
+
+    private static CliException InvalidRawSetArgument(string message)
+        => new(message)
+        {
+            Code = "invalid_argument",
+            Suggestion = "Use --action append|prepend|insertbefore|insertafter|replace|remove|setattr and provide --xml where required."
+        };
 
     private ExtractedText ExtractText()
         => _format == "HWPX" ? ExtractHwpxText() : ExtractHwpText();

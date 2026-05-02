@@ -91,7 +91,8 @@ officecli set data.xlsx /Sheet1/A2 --prop value="Alice"
 ```bash
 officecli create memo.hwp
 officecli add memo.hwp /body --type p --prop text="회의 메모"
-officecli set memo.hwp '/body/p[1]' --prop text="수정된 회의 메모"
+officecli set memo.hwp '/body/p[1]' --prop text="수정된 회의 메모" --prop bold=true
+officecli raw memo.hwpx /hwpx/Contents/section0.xml
 officecli validate memo.hwp
 ```
 
@@ -128,10 +129,11 @@ Any XML path via element localName. Use `--depth N` to expand children. Add `--j
 officecli get report.docx '/body/p[3]' --depth 2 --json
 officecli get slides.pptx '/slide[1]' --depth 1          # list all shapes on slide 1
 officecli get data.xlsx '/Sheet1/B2' --json
-officecli get memo.hwp '/body/p[1]' --json
+officecli get memo.hwp '/body/p[1]' --depth 2 --json
+officecli get memo.hwpx '/body/p[1]/table[1]/cell[1,1]/p[1]' --json
 ```
 
-HWP/HWPX `get` supports `/` and `/body/p[N]`.
+HWP/HWPX `get` supports `/`, `/body/p[N]`, table/cell paths (`/body/p[N]/table[T]/cell[R,C]/p[K]`), footnote paths (`/body/p[N]/footnote[F]/p[K]`), and advanced 0-based rhwp aliases such as `/section[S]/p[P]/control[C]`.
 
 ### Stable ID Addressing
 
@@ -154,6 +156,9 @@ CSS-like selectors: `[attr=value]`, `[attr!=value]`, `[attr~=text]`, `[attr>=val
 officecli query report.docx 'paragraph[style=Normal] > run[font!=Arial]'
 officecli query slides.pptx 'shape[fill=FF0000]'
 officecli query memo.hwpx paragraph
+officecli query memo.hwpx table
+officecli query memo.hwpx cell
+officecli query memo.hwpx footnote
 ```
 
 ---
@@ -271,25 +276,37 @@ officecli add <file> <parent> --from <path>                               # clon
 | **pptx** | slide (incl. hidden), shape (textbox — font.latin/ea/cs, direction=rtl), picture (SVG, brightness/contrast/glow/shadow), chart (direction=rtl), table (cell direction=rtl), row (tr), connector (connection/line), group, video (audio/media, trim), equation (formula/math), notes (direction=rtl, lang), comment (RTL via U+200F bidi mark; full CRUD via /slide[N]/comment[M]), paragraph (para), run, zoom (slidezoom), ole (oleobject/object/embed), placeholder (phType=title/body/subtitle/footer/...). slideLayout/slideMaster direction inheritance. |
 | **docx** | paragraph (para — direction/font.latin/ea/cs, bold.cs/italic.cs/size.cs for RTL/CJK; lang.latin/ea/cs BCP-47 tags on run; wordWrap toggle), run, table (direction=rtl → bidiVisual), row (tr), cell (td), image (picture/img — SVG supported), header (direction), footer (direction), section (pageNumFmt full ECMA-376 enum incl. Hindi/Arabic/Thai/CJK numerals; direction=rtl on Add/Set; rtlGutter; pgBorders=box shorthand), bookmark, comment, footnote, endnote, formfield (text/checkbox/dropdown), sdt (contentcontrol), chart, equation, field (28 types incl. mergefield/ref/seq/styleref/docproperty/if), hyperlink, style (direction round-trip), toc, watermark, break (pagebreak/columnbreak), ole, **num / abstractNum / lvl** (numbering/list system), **tab** (paragraph or paragraph/table style tab stops). docDefaults.rtl document-wide override; `get /` exposes `locale`. Document protection: `set / --prop protection=forms\|readOnly\|comments\|trackedChanges\|none` |
 | **xlsx** | sheet (visible/hidden/veryHidden, print margins, printTitleRows/Cols, rightToLeft sheetView, cascade-aware rename), row, cell (type=richtext+runs, merge=range/sweep, direction=rtl, phonetic guide on add), chart (direction=rtl on per-axis txPr / title; incl. pareto), image (picture — SVG), comment (direction=rtl), table (listobject), namedrange (definedname, volatile, `[@name=X]` selector), pivottable (pivot, calculatedField), sparkline, validation (datavalidation), autofilter, shape, textbox, databar/colorscale/iconset/formulacf/cellIs/topN/aboveAverage (conditional formatting), ole, csv (tsv). Query supports `merge`/`mergedrange` aliases for `mergeCell`. Workbook: password. `value="=SUM(...)"` auto-detects as formula. Chart/picture/shape/slicer accept `anchor=A1:E10`. |
-| **hwp/hwpx** | Text-centric v1: paragraph (`p`, `paragraph`) under `/body`, plain-text paragraph clone via `add --from`, basic table insertion at `/body/p[N]` with positive integer `rows` and `cols`. `set` supports paragraph `text` replacement. Formatting, images, headers/footers, footnotes, cell editing, raw parts, and OOXML schema help are not exposed. |
+| **hwp/hwpx** | Paragraph (`p`, `paragraph`) under `/body`, core in-place paragraph text/formatting, table/cell/footnote path inspection, basic table insertion at `/body/p[N]`, cell paragraph text edits where rhwp exposes a resolvable table control, limited footnote operations, HWPX ZIP/XML raw, and read-only HWP CFB raw streams. OOXML schema help and `add-part` are not exposed. |
 
 ### HWP/HWPX text editing
 
-HWP/HWPX paths are flattened body paragraphs: `/body/p[1]`, `/body/p[2]`, ...
+HWP/HWPX standard paths are 1-based and human-facing:
+
+- `/body/p[N]`
+- `/body/p[N]/table[T]`
+- `/body/p[N]/table[T]/cell[R,C]`
+- `/body/p[N]/table[T]/cell[R,C]/p[K]`
+- `/body/p[N]/footnote[F]`
+- `/body/p[N]/footnote[F]/p[K]`
+
+Advanced aliases map directly to rhwp's 0-based internal coordinates, for example `/section[S]/p[P]/control[C]` and `/section[S]/p[P]/control[C]/cell[I]/p[K]`.
 
 ```bash
 officecli create memo.hwpx
 officecli add memo.hwpx /body --type p --prop text="첫 문단"
 officecli add memo.hwpx /body --type p --prop text="둘째 문단" --after '/body/p[1]'
 officecli set memo.hwpx '/body/p[1]' --prop text="수정된 첫 문단"
+officecli set memo.hwpx '/body/p[1]' --prop bold=true --prop color=#cc0000 --prop alignment=center
 officecli add memo.hwpx /body --from '/body/p[1]' --index 2
 officecli move memo.hwpx '/body/p[3]' --before '/body/p[1]'
 officecli remove memo.hwpx '/body/p[2]'
 officecli add memo.hwpx '/body/p[1]' --type table --prop rows=2 --prop cols=3
+officecli set memo.hwpx '/body/p[1]/table[1]/cell[2,3]/p[1]' --prop text="셀 텍스트"
+officecli add memo.hwpx '/body/p[1]' --type footnote --prop text="각주"
 officecli validate memo.hwpx
 ```
 
-HWP/HWPX move/copy preserve plain paragraph text only in v1. Existing styling and embedded controls are not preserved through text-centric paragraph rebuilds.
+Core HWP/HWPX formatting props: `text`, `bold`, `italic`, `underline`, `color`, `size`, `font`, `alignment`, `style`. Cell-level props include `verticalAlign` and `textDirection`. Body paragraph `set` uses in-place rhwp mutation; body paragraph `move`/`copy` still preserve plain text only.
 
 ### Pivot tables (xlsx)
 
@@ -366,7 +383,7 @@ officecli batch data.xlsx --input updates.json --force --json
 
 Supports: `add`, `set`, `get`, `query`, `remove`, `move`, `swap`, `view`, `raw`, `raw-set`, `validate`. Fields: `command` (or `op`), `path`, `parent`, `type`, `from`, `to`, `index`, `after`, `before`, `props`, `selector`, `mode`, `depth`, `part`, `xpath`, `action`, `xml`.
 
-For HWP/HWPX batch workflows, use the same `add`, `set`, `get`, `query`, `remove`, `move`, `view`, and `validate` commands. `raw`, `raw-set`, `add-part`, and `swap` are OOXML-oriented and should not be used for HWP/HWPX.
+For HWP/HWPX batch workflows, use the same `add`, `set`, `get`, `query`, `remove`, `move`, `view`, `raw`, `raw-set` (HWPX XML only), and `validate` commands. `add-part` and `swap` are OOXML-oriented and should not be used for HWP/HWPX.
 
 ---
 
@@ -374,12 +391,14 @@ For HWP/HWPX batch workflows, use the same `add`, `set`, `get`, `query`, `remove
 
 Use when L2 cannot express what you need. No xmlns declarations needed — prefixes auto-registered.
 
-Raw XML is for OOXML formats only (`.docx`, `.xlsx`, `.pptx`). HWP/HWPX do not expose raw XML/part editing.
+Raw XML is primarily for OOXML formats (`.docx`, `.xlsx`, `.pptx`). HWPX additionally exposes virtual ZIP entries under `/hwpx`; `raw-set` is limited to existing XML entries. HWP exposes CFB streams under `/hwp` as read-only base64/text-safe output.
 
 ```bash
 officecli raw <file> <part>                          # view raw XML
 officecli raw-set <file> <part> --xpath "..." --action replace --xml '<w:p>...</w:p>'
 officecli add-part <file> <parent>                   # create new document part (returns rId)
+officecli raw memo.hwpx /hwpx                         # list HWPX ZIP entries
+officecli raw memo.hwp /hwp/FileHeader                # read HWP CFB stream
 ```
 
 `raw-set` actions: `append`, `prepend`, `insertbefore`, `insertafter`, `replace`, `remove`, `setattr`. Run `officecli help <format> raw` for available parts.
@@ -398,8 +417,8 @@ officecli add-part <file> <parent>                   # create new document part 
 | Modifying an open file | Close the file in PowerPoint/WPS first |
 | `\n` in shell strings | Use `\\n` for newlines in `--prop text="..."` |
 | `$` in shell text | `--prop text="$15M"` strips `$15`. Use single quotes: `--prop text='$15M'`, or heredoc batch |
-| HWP/HWPX raw editing | Not supported. Use text-centric `/body/p[N]` commands, or convert to an OOXML workflow if raw part control is required |
-| HWP/HWPX styling expectations | v1 paragraph move/copy is plain text. Do not expect formatting, images, controls, or table-cell content editing to round-trip |
+| HWP raw editing | HWP CFB streams are read-only. `raw-set` is only for HWPX XML entries under `/hwpx/...xml` |
+| HWP/HWPX styling expectations | Body paragraph `set` is in-place, but paragraph move/copy is still plain text. rhwp table/footnote APIs can vary by document state; validate after edits |
 
 ---
 

@@ -587,8 +587,9 @@ public static class McpServer
                 if (format is "hwp" or "hwpx")
                     return McpHelpStrategy
                         + "HWP/HWPX support: create, view text/annotated/outline/stats/html, get / or /body/p[N], "
-                        + "query paragraph, set paragraph text, add/remove/move/copy plain-text paragraphs, "
-                        + "add basic tables at /body/p[N], and validate. Raw XML/parts and OOXML schema help are unsupported.";
+                        + "get nested table/cell/footnote paths, query paragraph/table/cell/footnote, set paragraph/cell text and core formatting, "
+                        + "add/remove/move/copy body paragraphs, add basic tables and footnotes, and validate. "
+                        + "Raw support: HWPX /hwpx ZIP entries with XML raw-set; HWP /hwp CFB streams read-only. HWP raw-set and HWP/HWPX add-part are unsupported.";
 
                 if (!OfficeCli.Help.SchemaHelpLoader.IsKnownFormat(format))
                 {
@@ -670,7 +671,7 @@ public static class McpServer
     // *document model* exposes.
     private const string McpHelpStrategy = @"## Strategy
 Use view (outline/stats/issues/annotated) to understand the document first, then get/query to inspect details, then set/add/remove to modify when the format is editable.
-View modes: text, annotated, outline, stats, issues, html, svg (pptx only), forms (docx only). HWP/HWPX support html/text/annotated/outline/stats plus text-centric create/edit/validate.
+View modes: text, annotated, outline, stats, issues, html, svg (pptx only), forms (docx only). HWP/HWPX support html/text/annotated/outline/stats plus paragraph/table/cell/footnote inspection, core text edits, validate, and limited raw.
 For 3+ mutations on the same file, use batch (one open/save cycle) instead of separate calls.
 Get output keys can be used directly as Set input keys (round-trip safe).
 Colors: FF0000, red, rgb(255,0,0), accent1. Sizes: 24pt. Positions: 2cm, 1in, 72pt, or raw EMU.
@@ -680,7 +681,7 @@ Paths are 1-based: /slide[1]/shape[2], /body/p[3], /Sheet1/A1.
 
     private const string ToolDescription = @"Create, read, and modify Office documents (.docx, .xlsx, .pptx, .hwp, .hwpx).
 
-Commands: create (file), view (file, mode: text|annotated|outline|stats|issues|html|svg|screenshot|forms), get (file, path, depth), query (file, selector), set (file, path, props[]), add (file, parent, type, props[], index/after/before), remove (file, path), move (file, path, to, index/after/before), swap (file, path, path2), validate (file), batch (file, commands), raw (file, part), help (format: docx|xlsx|pptx|hwp|hwpx, optional type=<element>), load_skill (name: pptx|word|excel|morph-ppt|morph-ppt-3d|pitch-deck|academic-paper|data-dashboard|financial-model — returns the skill's SKILL.md guidance). HWP/HWPX support text-centric create/edit/validate, plus view html/text/annotated/outline/stats, get / or /body/p[N], and query paragraph; raw XML/parts and schema help are unsupported.
+Commands: create (file), view (file, mode: text|annotated|outline|stats|issues|html|svg|screenshot|forms), get (file, path, depth), query (file, selector), set (file, path, props[]), add (file, parent, type, props[], index/after/before), remove (file, path), move (file, path, to, index/after/before), swap (file, path, path2), validate (file), batch (file, commands), raw (file, part), help (format: docx|xlsx|pptx|hwp|hwpx, optional type=<element> for OOXML full schema), load_skill (name: pptx|word|excel|morph-ppt|morph-ppt-3d|pitch-deck|academic-paper|data-dashboard|financial-model — returns the skill's SKILL.md guidance). HWP/HWPX support text/table/cell/footnote paths plus view html/text/annotated/outline/stats, get /body/p[N], query paragraph, and text-centric create/edit/validate; HWPX raw-set is limited to existing XML ZIP entries, and HWP raw is read-only.
 
 Paths are 1-based: /slide[1]/shape[2], /body/p[3], /Sheet1/A1. Props are key=value strings. Call help with format= to list elements, then help with format= and type= to drill into a specific element's schema (properties, aliases, examples).";
 
