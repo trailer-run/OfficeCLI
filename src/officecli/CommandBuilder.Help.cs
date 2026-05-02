@@ -296,6 +296,26 @@ static partial class CommandBuilder
             return 0;
         }
 
+        if (format.Equals("hwp", StringComparison.OrdinalIgnoreCase)
+            || format.Equals("hwpx", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine($"{format.ToLowerInvariant()} support:");
+            Console.WriteLine("  create <file.hwp|file.hwpx>");
+            Console.WriteLine("  view <file> text|annotated|outline|stats|html");
+            Console.WriteLine("  get <file> / or /body/p[N]");
+            Console.WriteLine("  query <file> paragraph");
+            Console.WriteLine("  set <file> /body/p[N] --prop text=...");
+            Console.WriteLine("  add <file> /body --type p --prop text=...");
+            Console.WriteLine("  add <file> /body/p[N] --type table --prop rows=R --prop cols=C");
+            Console.WriteLine("  remove <file> /body/p[N]");
+            Console.WriteLine("  move <file> /body/p[N] --index I|--after /body/p[M]|--before /body/p[M]");
+            Console.WriteLine("  add <file> /body --from /body/p[N] [--index I|--after /body/p[M]|--before /body/p[M]]");
+            Console.WriteLine("  validate <file>");
+            Console.WriteLine();
+            Console.WriteLine("Raw XML/part commands and OOXML schema help are not available for HWP/HWPX.");
+            return 0;
+        }
+
         // Case 1b: not a format — try command help.
         //   - Early-dispatch commands (mcp/skills/install) don't understand
         //     --help (install would actually run InstallBinary!), so print

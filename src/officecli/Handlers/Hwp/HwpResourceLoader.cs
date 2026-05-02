@@ -12,6 +12,7 @@ internal static class HwpResourceLoader
 
     public static string RhwpJavaScript => LoadText("rhwp.js");
     public static byte[] RhwpWasm => LoadBytes("rhwp_bg.wasm");
+    public static string RhwpBridgeJavaScript => LoadText("officecli-rhwp-bridge.mjs");
     public static string License => LoadText("LICENSE");
     public static string Manifest => LoadText("manifest.json");
 

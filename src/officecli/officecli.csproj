@@ -41,6 +41,9 @@
     <EmbeddedResource Include="Resources/rhwp/manifest.json">
       <LogicalName>OfficeCli.Resources.rhwp.manifest.json</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Resources/rhwp/officecli-rhwp-bridge.mjs">
+      <LogicalName>OfficeCli.Resources.rhwp.officecli-rhwp-bridge.mjs</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="Resources/cx-gallery/index.json">
       <LogicalName>OfficeCli.Resources.cx-gallery.index.json</LogicalName>
     </EmbeddedResource>

@@ -11,7 +11,7 @@ static partial class CommandBuilder
 {
     private static Command BuildWatchCommand()
     {
-        var watchFileArg = new Argument<FileInfo>("file") { Description = "Office document path (.pptx, .xlsx, .docx, read-only .hwp/.hwpx)" };
+        var watchFileArg = new Argument<FileInfo>("file") { Description = "Office document path (.pptx, .xlsx, .docx, .hwp, .hwpx)" };
         var watchPortOpt = new Option<int>("--port") { Description = "HTTP port for preview server" };
         watchPortOpt.DefaultValueFactory = _ => 26315;
 
@@ -97,7 +97,7 @@ static partial class CommandBuilder
 
     private static Command BuildUnwatchCommand()
     {
-        var unwatchFileArg = new Argument<FileInfo>("file") { Description = "Office document path (.pptx, .xlsx, .docx, read-only .hwp/.hwpx)" };
+        var unwatchFileArg = new Argument<FileInfo>("file") { Description = "Office document path (.pptx, .xlsx, .docx, .hwp, .hwpx)" };
         var unwatchCommand = new Command("unwatch", "Stop the watch preview server for the document");
         unwatchCommand.Add(unwatchFileArg);
 

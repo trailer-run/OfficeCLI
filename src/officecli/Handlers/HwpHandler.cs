@@ -23,18 +23,14 @@ public sealed class HwpHandler : IDocumentHandler
 
     private readonly string _filePath;
     private readonly string _format;
-    private readonly Lazy<ExtractedText> _text;
+    private ExtractedText? _text;
 
     public HwpHandler(string filePath, bool editable)
     {
-        if (editable)
-            throw Unsupported("open for editing");
-
         _filePath = filePath;
         _format = Path.GetExtension(filePath).Equals(".hwpx", StringComparison.OrdinalIgnoreCase)
             ? "HWPX"
             : "HWP";
-        _text = new Lazy<ExtractedText>(ExtractText);
     }
 
     public string ViewAsHtml(string? pageFilter = null)
@@ -240,7 +236,7 @@ $("pageNo").addEventListener("change", () => {
     public string ViewAsText(int? startLine = null, int? endLine = null, int? maxLines = null, HashSet<string>? cols = null)
     {
         var paragraphs = SliceParagraphs(startLine, endLine, maxLines);
-        if (paragraphs.Count == 0 && _text.Value.Source == "unavailable")
+        if (paragraphs.Count == 0 && Text.Source == "unavailable")
             return "(no preview text available)";
         return string.Join(Environment.NewLine, paragraphs.Select(p => $"{p.Path} {p.Text}"));
     }
@@ -250,14 +246,14 @@ $("pageNo").addEventListener("change", () => {
 
     public string ViewAsOutline()
     {
-        var paragraphs = _text.Value.Paragraphs;
+        var paragraphs = Text.Paragraphs;
         if (paragraphs.Count == 0) return "(empty outline)";
         return string.Join(Environment.NewLine, paragraphs.Select(p => $"- {p.Text}"));
     }
 
     public string ViewAsStats()
     {
-        var text = _text.Value;
+        var text = Text;
         var chars = text.Paragraphs.Sum(p => p.Text.Length);
         return string.Join(Environment.NewLine, [
             $"File: {Path.GetFileName(_filePath)}",
@@ -271,7 +267,7 @@ $("pageNo").addEventListener("change", () => {
 
     public JsonNode ViewAsStatsJson()
     {
-        var text = _text.Value;
+        var text = Text;
         return new JsonObject
         {
             ["file"] = Path.GetFileName(_filePath),
@@ -286,7 +282,7 @@ $("pageNo").addEventListener("change", () => {
     public JsonNode ViewAsOutlineJson()
     {
         var arr = new JsonArray();
-        foreach (var p in _text.Value.Paragraphs)
+        foreach (var p in Text.Paragraphs)
             arr.Add((JsonNode)new JsonObject { ["path"] = p.Path, ["level"] = 1, ["text"] = p.Text });
         return new JsonObject { ["items"] = arr };
     }
@@ -300,7 +296,7 @@ $("pageNo").addEventListener("change", () => {
 
         return new JsonObject
         {
-            ["totalElements"] = _text.Value.Paragraphs.Count,
+            ["totalElements"] = Text.Paragraphs.Count,
             ["elements"] = arr
         };
     }
@@ -315,10 +311,10 @@ $("pageNo").addEventListener("change", () => {
             {
                 Path = "/",
                 Type = _format.ToLowerInvariant(),
-                ChildCount = _text.Value.Paragraphs.Count
+                ChildCount = Text.Paragraphs.Count
             };
             if (depth > 0)
-                root.Children = _text.Value.Paragraphs.Select(ToNode).ToList();
+                root.Children = Text.Paragraphs.Select(ToNode).ToList();
             return root;
         }
 
@@ -326,11 +322,11 @@ $("pageNo").addEventListener("change", () => {
         if (match.Success)
         {
             var idx = int.Parse(match.Groups[1].Value);
-            var para = _text.Value.Paragraphs.ElementAtOrDefault(idx - 1)
+            var para = Text.Paragraphs.ElementAtOrDefault(idx - 1)
                 ?? throw new CliException($"Path not found: {path}")
                 {
                     Code = "not_found",
-                    Suggestion = $"Use a paragraph path between /body/p[1] and /body/p[{_text.Value.Paragraphs.Count}]."
+                    Suggestion = $"Use a paragraph path between /body/p[1] and /body/p[{Text.Paragraphs.Count}]."
                 };
             return ToNode(para);
         }
@@ -348,7 +344,7 @@ $("pageNo").addEventListener("change", () => {
         var bracket = normalized.IndexOf('[');
         if (bracket >= 0) normalized = normalized[..bracket];
         if (normalized is "paragraph" or "p")
-            return _text.Value.Paragraphs.Select(ToNode).ToList();
+            return Text.Paragraphs.Select(ToNode).ToList();
         throw new CliException($"Unsupported HWP/HWPX selector: {selector}")
         {
             Code = "unsupported_selector",
@@ -356,15 +352,103 @@ $("pageNo").addEventListener("change", () => {
         };
     }
 
-    public List<string> Set(string path, Dictionary<string, string> properties) => throw Unsupported("set");
-    public string Add(string parentPath, string type, InsertPosition? position, Dictionary<string, string> properties) => throw Unsupported("add");
-    public string? Remove(string path) => throw Unsupported("remove");
-    public string Move(string sourcePath, string? targetParentPath, InsertPosition? position) => throw Unsupported("move");
-    public string CopyFrom(string sourcePath, string targetParentPath, InsertPosition? position) => throw Unsupported("copy");
+    public List<string> Set(string path, Dictionary<string, string> properties)
+    {
+        var paraIndex = ParseParagraphPath(path);
+        var unsupported = properties.Keys
+            .Where(k => !k.Equals("text", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (!properties.TryGetValue("text", out var text))
+            return unsupported.Count > 0 ? unsupported : ["text (required)"];
+
+        var paragraphs = ParagraphTexts();
+        EnsureParagraphIndex(paraIndex, paragraphs.Count, path);
+        paragraphs[paraIndex] = text;
+        SaveParagraphs(paragraphs);
+        return unsupported;
+    }
+
+    public string Add(string parentPath, string type, InsertPosition? position, Dictionary<string, string> properties)
+    {
+        var normalizedType = type.Trim().ToLowerInvariant();
+        if (normalizedType is "paragraph") normalizedType = "p";
+        if (normalizedType == "p")
+            return AddParagraph(parentPath, position, properties);
+        if (normalizedType == "table")
+            return AddTable(parentPath, properties);
+        throw Unsupported($"add {type}");
+    }
+
+    public string? Remove(string path)
+    {
+        var paraIndex = ParseParagraphPath(path);
+        var paragraphs = ParagraphTexts();
+        EnsureParagraphIndex(paraIndex, paragraphs.Count, path);
+        paragraphs.RemoveAt(paraIndex);
+        if (paragraphs.Count == 0) paragraphs.Add("");
+        SaveParagraphs(paragraphs);
+        return null;
+    }
+
+    public string Move(string sourcePath, string? targetParentPath, InsertPosition? position)
+    {
+        if (targetParentPath != null && !IsBodyPath(targetParentPath))
+            throw new CliException($"Unsupported HWP/HWPX move target: {targetParentPath}")
+            {
+                Code = "unsupported_operation",
+                Suggestion = "Use /body as the target parent for paragraph moves."
+            };
+        var sourceIndex = ParseParagraphPath(sourcePath);
+        var paragraphs = ParagraphTexts();
+        EnsureParagraphIndex(sourceIndex, paragraphs.Count, sourcePath);
+        var insertIndex = ResolveInsertIndex(position, paragraphs.Count);
+        var text = paragraphs[sourceIndex];
+        paragraphs.RemoveAt(sourceIndex);
+        if (sourceIndex < insertIndex)
+            insertIndex--;
+        paragraphs.Insert(insertIndex, text);
+        SaveParagraphs(paragraphs);
+        return $"/body/p[{insertIndex + 1}]";
+    }
+
+    public string CopyFrom(string sourcePath, string targetParentPath, InsertPosition? position)
+    {
+        if (!IsBodyPath(targetParentPath))
+            throw new CliException($"Unsupported HWP/HWPX copy target: {targetParentPath}")
+            {
+                Code = "unsupported_operation",
+                Suggestion = "Use /body as the target parent for paragraph copies."
+            };
+        var sourceIndex = ParseParagraphPath(sourcePath);
+        var paragraphs = ParagraphTexts();
+        EnsureParagraphIndex(sourceIndex, paragraphs.Count, sourcePath);
+        var insertIndex = ResolveInsertIndex(position, paragraphs.Count);
+        paragraphs.Insert(insertIndex, paragraphs[sourceIndex]);
+        SaveParagraphs(paragraphs);
+        return $"/body/p[{insertIndex + 1}]";
+    }
     public string Raw(string partPath, int? startRow = null, int? endRow = null, HashSet<string>? cols = null) => throw Unsupported("raw");
     public void RawSet(string partPath, string xpath, string action, string? xml) => throw Unsupported("raw-set");
     public (string RelId, string PartPath) AddPart(string parentPartPath, string partType, Dictionary<string, string>? properties = null) => throw Unsupported("add-part");
-    public List<ValidationError> Validate() => throw Unsupported("validate");
+    public List<ValidationError> Validate()
+    {
+        var response = RhwpBridgeRunner.Validate(_filePath);
+        var errors = new List<ValidationError>();
+        if (response.Validation?.Warnings != null)
+        {
+            foreach (var warning in response.Validation.Warnings)
+            {
+                if (warning == null) continue;
+                var type = warning["type"]?.GetValue<string>() ?? "rhwp_warning";
+                var message = warning["message"]?.GetValue<string>()
+                    ?? warning["description"]?.GetValue<string>()
+                    ?? warning.ToJsonString();
+                var path = warning["path"]?.GetValue<string>();
+                errors.Add(new ValidationError(type, message, path, _format.ToLowerInvariant()));
+            }
+        }
+        return errors;
+    }
     public bool TryExtractBinary(string path, string destPath, out string? contentType, out long byteCount)
     {
         contentType = null;
@@ -374,6 +458,145 @@ $("pageNo").addEventListener("change", () => {
 
     public void Dispose()
     {
+    }
+
+    private ExtractedText Text => _text ??= ExtractText();
+
+    private void InvalidateTextCache() => _text = null;
+
+    private string AddParagraph(string parentPath, InsertPosition? position, Dictionary<string, string> properties)
+    {
+        if (!IsBodyPath(parentPath))
+            throw new CliException($"Unsupported HWP/HWPX paragraph parent: {parentPath}")
+            {
+                Code = "unsupported_operation",
+                Suggestion = "Use /body as the parent path."
+            };
+
+        var text = properties.TryGetValue("text", out var value) ? value : "";
+        var paragraphs = ParagraphTexts();
+        var resultIndex = 0;
+        if (paragraphs.Count == 0)
+            paragraphs.Add(text);
+        else if (position == null && paragraphs.Count == 1 && paragraphs[0].Length == 0)
+            paragraphs[0] = text;
+        else
+        {
+            resultIndex = ResolveInsertIndex(position, paragraphs.Count);
+            paragraphs.Insert(resultIndex, text);
+        }
+
+        SaveParagraphs(paragraphs);
+        return $"/body/p[{resultIndex + 1}]";
+    }
+
+    private string AddTable(string parentPath, Dictionary<string, string> properties)
+    {
+        var paraIndex = ParseParagraphPath(parentPath);
+        var paragraphs = ParagraphTexts();
+        if (paragraphs.Count == 0) paragraphs.Add("");
+        EnsureParagraphIndex(paraIndex, paragraphs.Count, parentPath);
+
+        var rows = ParsePositiveInt(properties, "rows");
+        var cols = ParsePositiveInt(properties, "cols");
+        var operations = new List<JsonObject>
+        {
+            RebuildParagraphsOperation(paragraphs),
+            new()
+            {
+                ["kind"] = "createTable",
+                ["sectionIndex"] = 0,
+                ["paragraphIndex"] = paraIndex,
+                ["rows"] = rows,
+                ["cols"] = cols,
+            }
+        };
+        RhwpBridgeRunner.Mutate(_filePath, _format.ToLowerInvariant(), operations);
+        InvalidateTextCache();
+        return $"{parentPath}/table[1]";
+    }
+
+    private List<string> ParagraphTexts()
+    {
+        var paragraphs = Text.Paragraphs.Select(p => p.Text).ToList();
+        if (paragraphs.Count == 0)
+            paragraphs.Add("");
+        return paragraphs;
+    }
+
+    private void SaveParagraphs(List<string> paragraphs)
+    {
+        RhwpBridgeRunner.Mutate(
+            _filePath,
+            _format.ToLowerInvariant(),
+            [RebuildParagraphsOperation(paragraphs)]);
+        InvalidateTextCache();
+    }
+
+    private static JsonObject RebuildParagraphsOperation(List<string> paragraphs)
+    {
+        var arr = new JsonArray();
+        foreach (var paragraph in paragraphs)
+            arr.Add((JsonNode?)JsonValue.Create(paragraph));
+        return new JsonObject
+        {
+            ["kind"] = "rebuildParagraphs",
+            ["paragraphs"] = arr
+        };
+    }
+
+    private int ResolveInsertIndex(InsertPosition? position, int childCount)
+    {
+        var resolved = position?.Resolve(path => ParseParagraphPath(path), childCount);
+        if (!resolved.HasValue) return childCount;
+        if (resolved.Value < 0 || resolved.Value > childCount)
+            throw new CliException($"Insert index {resolved.Value} is out of range for {childCount} HWP/HWPX paragraphs.")
+            {
+                Code = "invalid_argument",
+                Suggestion = $"Use an index between 0 and {childCount}."
+            };
+        return resolved.Value;
+    }
+
+    private static int ParseParagraphPath(string path)
+    {
+        var match = Regex.Match(path, @"^/body/p\[(\d+)\]$", RegexOptions.IgnoreCase);
+        if (!match.Success)
+            throw new CliException($"Unsupported HWP/HWPX path: {path}")
+            {
+                Code = "not_found",
+                Suggestion = "Use /body/p[N]."
+            };
+        return int.Parse(match.Groups[1].Value) - 1;
+    }
+
+    private static void EnsureParagraphIndex(int index, int count, string path)
+    {
+        if (index >= 0 && index < count) return;
+        throw new CliException($"Path not found: {path}")
+        {
+            Code = "not_found",
+            Suggestion = $"Use a paragraph path between /body/p[1] and /body/p[{count}]."
+        };
+    }
+
+    private static bool IsBodyPath(string path)
+        => path.Equals("/body", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/", StringComparison.OrdinalIgnoreCase);
+
+    private static int ParsePositiveInt(Dictionary<string, string> properties, string key)
+    {
+        if (!properties.TryGetValue(key, out var raw)
+            || !int.TryParse(raw, out var value)
+            || value <= 0)
+        {
+            throw new CliException($"HWP/HWPX table property '{key}' must be a positive integer.")
+            {
+                Code = "invalid_argument",
+                Suggestion = $"Use --prop {key}=<positive integer>."
+            };
+        }
+        return value;
     }
 
     private ExtractedText ExtractText()
@@ -756,9 +979,9 @@ $("pageNo").addEventListener("change", () => {
     private List<HwpParagraph> SliceParagraphs(int? startLine, int? endLine, int? maxLines)
     {
         var start = Math.Max(1, startLine ?? 1);
-        var end = Math.Min(_text.Value.Paragraphs.Count, endLine ?? _text.Value.Paragraphs.Count);
+        var end = Math.Min(Text.Paragraphs.Count, endLine ?? Text.Paragraphs.Count);
         if (end < start) return [];
-        var items = _text.Value.Paragraphs.Skip(start - 1).Take(end - start + 1);
+        var items = Text.Paragraphs.Skip(start - 1).Take(end - start + 1);
         if (maxLines.HasValue)
             items = items.Take(Math.Max(0, maxLines.Value));
         return items.ToList();

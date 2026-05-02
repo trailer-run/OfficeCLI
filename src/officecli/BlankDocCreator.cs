@@ -7,6 +7,7 @@ using DocumentFormat.OpenXml.Spreadsheet;
 using DocumentFormat.OpenXml.Wordprocessing;
 using DocumentFormat.OpenXml.Presentation;
 using OfficeCli.Core;
+using OfficeCli.Handlers.Hwp;
 
 namespace OfficeCli;
 
@@ -26,10 +27,19 @@ public static class BlankDocCreator
             case ".pptx":
                 CreatePowerPoint(path);
                 break;
+            case ".hwp":
+                CreateHwp(path, "hwp");
+                break;
+            case ".hwpx":
+                CreateHwp(path, "hwpx");
+                break;
             default:
-                throw new NotSupportedException($"Unsupported file type: {ext}. Supported: .docx, .xlsx, .pptx");
+                throw new NotSupportedException($"Unsupported file type: {ext}. Supported: .docx, .xlsx, .pptx, .hwp, .hwpx");
         }
     }
+
+    private static void CreateHwp(string path, string format)
+        => RhwpBridgeRunner.CreateBlank(path, format);
 
     private static void CreateExcel(string path)
     {

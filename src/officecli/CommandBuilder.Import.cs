@@ -120,8 +120,8 @@ static partial class CommandBuilder
 
     private static Command BuildCreateCommand(Option<bool> jsonOption)
     {
-        var createFileArg = new Argument<string>("file") { Description = "Output file path (.docx, .xlsx, .pptx)" };
-        var createTypeOpt = new Option<string>("--type") { Description = "Document type (docx, xlsx, pptx) — optional, inferred from file extension" };
+        var createFileArg = new Argument<string>("file") { Description = "Output file path (.docx, .xlsx, .pptx, .hwp, .hwpx)" };
+        var createTypeOpt = new Option<string>("--type") { Description = "Document type (docx, xlsx, pptx, hwp, hwpx) — optional, inferred from file extension" };
         var createForceOpt = new Option<bool>("--force") { Description = "Overwrite an existing file." };
         var createLocaleOpt = new Option<string>("--locale") { Description = "Locale tag (e.g. zh-CN, ja, ko, ar, he) — sets per-script default fonts in docDefaults. Without it, host application's UI-locale fallback applies. Currently only honored for .docx." };
         var createMinimalOpt = new Option<bool>("--minimal") { Description = "(.docx only) Skip Word's Normal.dotm-style baseline (Calibri 11pt + Normal style + theme1.xml) and emit a raw OOXML-spec docx instead. Use for testing edge cases or producing maximally compact output. Without this flag, the doc carries Word-aligned defaults so it renders identically in Word, LibreOffice, and the cli preview." };
@@ -174,6 +174,14 @@ static partial class CommandBuilder
             if (File.Exists(fullPath) && force)
             {
                 Console.Error.WriteLine($"Overwriting existing file: {file}");
+            }
+
+            var createdExt = Path.GetExtension(file);
+            if (!string.IsNullOrEmpty(locale)
+                && (createdExt.Equals(".hwp", StringComparison.OrdinalIgnoreCase)
+                    || createdExt.Equals(".hwpx", StringComparison.OrdinalIgnoreCase)))
+            {
+                Console.Error.WriteLine("WARNING: locale is currently only applied to docx");
             }
 
             OfficeCli.BlankDocCreator.Create(file, locale, minimal);
