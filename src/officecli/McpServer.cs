@@ -580,23 +580,16 @@ public static class McpServer
 
                 if (string.IsNullOrEmpty(format))
                     return McpHelpStrategy
-                        + "Supported OOXML schema formats: docx, xlsx, pptx. HWP/HWPX support command summaries but not OOXML schema help.\n"
-                        + "Call again with format=<docx|xlsx|pptx> to list elements; "
+                        + "Supported formats: docx, xlsx, pptx, hwp, hwpx.\n"
+                        + "Call again with format=<docx|xlsx|pptx|hwp|hwpx> to list elements; "
                         + "add type=<element> for full schema (properties, aliases, examples).";
-
-                if (format is "hwp" or "hwpx")
-                    return McpHelpStrategy
-                        + "HWP/HWPX support: create, view text/annotated/outline/stats/html, get / or /body/p[N], "
-                        + "get nested table/cell/footnote paths, query paragraph/table/cell/footnote, set paragraph/cell text and core formatting, "
-                        + "add/remove/move/copy body paragraphs, add basic tables and footnotes, and validate. "
-                        + "Raw support: HWPX /hwpx ZIP entries with XML raw-set; HWP /hwp CFB streams read-only. HWP raw-set and HWP/HWPX add-part are unsupported.";
 
                 if (!OfficeCli.Help.SchemaHelpLoader.IsKnownFormat(format))
                 {
                     // CONSISTENCY(mcp-error): truncate user-supplied value in error messages to prevent
                     // response amplification (caller echoes arbitrary-length input back unchanged).
                     var displayFormat = OfficeCli.Help.SchemaHelpLoader.TruncateForError(format, 64);
-                    return $"Unknown format '{displayFormat}'. Supported schema formats: docx, xlsx, pptx. HWP/HWPX support command summaries but not OOXML schema help.";
+                    return $"Unknown format '{displayFormat}'. Supported formats: docx, xlsx, pptx, hwp, hwpx.";
                 }
 
                 var canonical = OfficeCli.Help.SchemaHelpLoader.NormalizeFormat(format);

@@ -1,0 +1,34 @@
+{
+  "$schema": "../_schema.json",
+  "format": "hwpx",
+  "element": "raw",
+  "container": true,
+  "operations": {
+    "add": false,
+    "set": true,
+    "get": true,
+    "query": false,
+    "remove": false
+  },
+  "paths": {
+    "positional": [
+      "/hwpx",
+      "/hwpx/Contents/section0.xml"
+    ]
+  },
+  "note": "Raw HWPX ZIP entry inspection and XML replacement for existing XML entries. raw-set can modify existing XML entries with an XPath action; add-part is unsupported for HWPX.",
+  "properties": {
+    "xpath": {
+      "type": "string",
+      "description": "XPath used by raw-set for an existing HWPX XML entry.",
+      "add": false,
+      "set": true,
+      "get": false,
+      "examples": [
+        "--xpath \"//hp:p[1]\""
+      ],
+      "readback": "not returned by Get",
+      "enforcement": "report"
+    }
+  }
+}

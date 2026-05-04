@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.IO.Compression;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -342,7 +343,7 @@ $("pageNo").addEventListener("change", () => {
             return CellNode(cellParagraph, cellTable, cell, depth);
 
         if (TryGetCellParagraph(path, out var cellPara, out var cpParagraph, out var cpTable, out var cpCell))
-            return CellParagraphNode(cpParagraph, cpTable, cpCell, cellPara);
+            return CellParagraphNode(cpParagraph, cpTable, cpCell, cellPara, depth);
 
         if (TryGetFootnote(path, out var footnote, out var fnParagraph, out _))
         {
@@ -373,9 +374,9 @@ $("pageNo").addEventListener("change", () => {
         if (normalized is "paragraph" or "p")
             return ParagraphObjects().Select(ParagraphNode).ToList();
         if (normalized == "table")
-            return ParagraphObjects().SelectMany(p => Tables(p).Select(t => TableNode(p, t))).ToList();
+            return ParagraphObjects().SelectMany(p => TablesDeep(p).Select(t => TableNode(t.Paragraph, t.Table))).ToList();
         if (normalized == "cell")
-            return ParagraphObjects().SelectMany(p => Tables(p).SelectMany(t => TableCells(p, t).Select(c => CellNode(p, t, c, 0)))).ToList();
+            return ParagraphObjects().SelectMany(p => TablesDeep(p).SelectMany(t => TableCells(t.Paragraph, t.Table).Select(c => CellNode(t.Paragraph, t.Table, c, 0)))).ToList();
         if (normalized == "footnote")
             return ParagraphObjects().SelectMany(p => Footnotes(p).Select(f => FootnoteNode(p, f))).ToList();
         throw new CliException($"Unsupported HWP/HWPX selector: {selector}")
@@ -415,7 +416,9 @@ $("pageNo").addEventListener("change", () => {
             if (properties.TryGetValue("text", out var text))
             {
                 formatEndOverride = text.Length;
-                operations.Add(new JsonObject
+                var pathJson = TextProp(cellPara, "pathJson");
+                operations.Add(string.IsNullOrWhiteSpace(pathJson)
+                    ? new JsonObject
                 {
                     ["kind"] = "replaceCellText",
                     ["sectionIndex"] = IntProp(paragraphForCell, "sectionIndex"),
@@ -425,9 +428,29 @@ $("pageNo").addEventListener("change", () => {
                     ["cellParagraphIndex"] = IntProp(cellPara, "cellParagraphIndex"),
                     ["length"] = IntProp(cellPara, "charLength"),
                     ["text"] = text,
+                }
+                    : new JsonObject
+                {
+                    ["kind"] = "replaceCellTextByPath",
+                    ["sectionIndex"] = IntProp(paragraphForCell, "sectionIndex"),
+                    ["paragraphIndex"] = IntProp(paragraphForCell, "paragraphIndex"),
+                    ["pathJson"] = pathJson,
+                    ["length"] = IntProp(cellPara, "charLength"),
+                    ["text"] = text,
                 });
             }
-            AddCellFormatOperations(operations, paragraphForCell, tableForCell, cell, cellPara, charProps, paraProps, formatEndOverride);
+            if (string.IsNullOrWhiteSpace(TextProp(cellPara, "pathJson")))
+            {
+                AddCellFormatOperations(operations, paragraphForCell, tableForCell, cell, cellPara, charProps, paraProps, formatEndOverride);
+            }
+            else
+            {
+                foreach (var key in properties.Keys.Where(k => !k.Equals("text", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (!unsupported.Contains(key, StringComparer.OrdinalIgnoreCase))
+                        unsupported.Add(key);
+                }
+            }
         }
         else if (TryGetCell(path, out var cellNode, out var paragraphForCellProps, out var tableForCellProps))
         {
@@ -509,6 +532,13 @@ $("pageNo").addEventListener("change", () => {
 
     public string? Remove(string path)
     {
+        if (TryGetTable(path, out var nestedTable, out _, out _) && !string.IsNullOrWhiteSpace(TextProp(nestedTable, "pathJson")))
+            throw new CliException($"Removing nested HWP/HWPX tables is not supported yet: {path}")
+            {
+                Code = "unsupported_operation",
+                Suggestion = "Edit nested cell text, or remove the containing cell paragraph/table manually."
+            };
+
         if (TryGetCellParagraph(path, out var cellPara, out var paragraph, out var table, out var cell))
         {
             RhwpBridgeRunner.Mutate(_filePath, _format.ToLowerInvariant(), [new JsonObject
@@ -696,6 +726,20 @@ $("pageNo").addEventListener("change", () => {
             return table.Count > 0;
         }
 
+        foreach (var candidateParagraph in ParagraphObjects())
+        {
+            foreach (var (candidateTable, candidateOrdinal) in TablesDeep(candidateParagraph).Select((value, index) => (value.Table, index + 1)))
+            {
+                if (PathMatches(candidateTable, path))
+                {
+                    paragraph = candidateParagraph;
+                    table = candidateTable;
+                    tableOrdinal = candidateOrdinal;
+                    return true;
+                }
+            }
+        }
+
         return false;
     }
 
@@ -723,6 +767,22 @@ $("pageNo").addEventListener("change", () => {
             return cell.Count > 0;
         }
 
+        foreach (var candidateParagraph in ParagraphObjects())
+        {
+            foreach (var (_, candidateTable) in TablesDeep(candidateParagraph))
+            {
+                var candidateCell = TableCells(candidateParagraph, candidateTable)
+                    .FirstOrDefault(c => PathMatches(c, path));
+                if (candidateCell != null)
+                {
+                    paragraph = candidateParagraph;
+                    table = candidateTable;
+                    cell = candidateCell;
+                    return true;
+                }
+            }
+        }
+
         return false;
     }
 
@@ -738,7 +798,29 @@ $("pageNo").addEventListener("change", () => {
         var isAdvanced = match.Groups[1].Value.StartsWith("/section[", StringComparison.OrdinalIgnoreCase);
         cellPara = CellParagraphs(cell).FirstOrDefault(p =>
             IntProp(p, "cellParagraphIndex") == (isAdvanced ? paraIndex : paraIndex - 1)) ?? new JsonObject();
-        return cellPara.Count > 0;
+        if (cellPara.Count > 0) return true;
+
+        foreach (var candidateParagraph in ParagraphObjects())
+        {
+            foreach (var (_, candidateTable) in TablesDeep(candidateParagraph))
+            {
+                foreach (var candidateCell in TableCells(candidateParagraph, candidateTable))
+                {
+                    var candidateCellPara = CellParagraphs(candidateCell)
+                        .FirstOrDefault(p => PathMatches(p, path));
+                    if (candidateCellPara != null)
+                    {
+                        paragraph = candidateParagraph;
+                        table = candidateTable;
+                        cell = candidateCell;
+                        cellPara = candidateCellPara;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     private bool TryGetFootnote(string path, out JsonObject footnote, out JsonObject paragraph, out int footnoteOrdinal)
@@ -787,6 +869,38 @@ $("pageNo").addEventListener("change", () => {
 
     private static List<JsonObject> CellParagraphs(JsonObject cell)
         => (cell["paragraphs"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+
+    private static List<JsonObject> NestedTables(JsonObject cellPara)
+        => (cellPara["tables"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+
+    private static bool PathMatches(JsonObject obj, string path)
+        => TextProp(obj, "path").Equals(path, StringComparison.OrdinalIgnoreCase)
+            || TextProp(obj, "advancedPath").Equals(path, StringComparison.OrdinalIgnoreCase);
+
+    private static IEnumerable<(JsonObject Paragraph, JsonObject Table)> TablesDeep(JsonObject paragraph)
+    {
+        foreach (var table in Tables(paragraph))
+        {
+            foreach (var nested in TablesDeep(paragraph, table))
+                yield return nested;
+        }
+    }
+
+    private static IEnumerable<(JsonObject Paragraph, JsonObject Table)> TablesDeep(JsonObject paragraph, JsonObject table)
+    {
+        yield return (paragraph, table);
+        foreach (var cell in TableCells(paragraph, table))
+        {
+            foreach (var cellPara in CellParagraphs(cell))
+            {
+                foreach (var nestedTable in NestedTables(cellPara))
+                {
+                    foreach (var nested in TablesDeep(paragraph, nestedTable))
+                        yield return nested;
+                }
+            }
+        }
+    }
 
     private static List<JsonObject> Footnotes(JsonObject paragraph)
         => (paragraph["footnotes"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
@@ -839,9 +953,13 @@ $("pageNo").addEventListener("change", () => {
     private static DocumentNode TableNode(JsonObject paragraph, JsonObject table)
     {
         var ordinal = Tables(paragraph).FindIndex(t => ReferenceEquals(t, table)) + 1;
+        var path = TextProp(table, "path");
+        if (string.IsNullOrWhiteSpace(path))
+            path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]/table[{ordinal}]";
+        var advancedPath = TextProp(table, "advancedPath");
         return new DocumentNode
         {
-            Path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]/table[{ordinal}]",
+            Path = path,
             Type = "table",
             ChildCount = IntProp(table, "cellCount"),
             Format =
@@ -851,6 +969,8 @@ $("pageNo").addEventListener("change", () => {
                 ["controlIndex"] = IntProp(table, "controlIndex"),
                 ["rows"] = IntProp(table, "rowCount"),
                 ["cols"] = IntProp(table, "colCount"),
+                ["pathJson"] = TextProp(table, "pathJson"),
+                ["advancedPath"] = advancedPath,
                 ["properties"] = JsonText(table["properties"]),
             }
         };
@@ -860,11 +980,15 @@ $("pageNo").addEventListener("change", () => {
     {
         var tableOrdinal = Tables(paragraph).FindIndex(t => ReferenceEquals(t, table)) + 1;
         var children = depth > 0
-            ? CellParagraphs(cell).Select(cp => CellParagraphNode(paragraph, table, cell, cp)).ToList()
+            ? CellParagraphs(cell).Select(cp => CellParagraphNode(paragraph, table, cell, cp, depth - 1)).ToList()
             : [];
+        var path = TextProp(cell, "path");
+        if (string.IsNullOrWhiteSpace(path))
+            path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]/table[{tableOrdinal}]/cell[{IntProp(cell, "row")},{IntProp(cell, "col")}]";
+        var advancedPath = TextProp(cell, "advancedPath");
         return new DocumentNode
         {
-            Path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]/table[{tableOrdinal}]/cell[{IntProp(cell, "row")},{IntProp(cell, "col")}]",
+            Path = path,
             Type = "cell",
             Text = string.Join(Environment.NewLine, CellParagraphs(cell).Select(p => TextProp(p, "text"))),
             ChildCount = CellParagraphs(cell).Count,
@@ -877,21 +1001,42 @@ $("pageNo").addEventListener("change", () => {
                 ["cellIndex"] = IntProp(cell, "cellIndex"),
                 ["row"] = IntProp(cell, "row"),
                 ["col"] = IntProp(cell, "col"),
+                ["pathJson"] = TextProp(cell, "pathJson"),
+                ["advancedPath"] = advancedPath,
                 ["properties"] = JsonText(cell["properties"]),
             }
         };
     }
 
-    private static DocumentNode CellParagraphNode(JsonObject paragraph, JsonObject table, JsonObject cell, JsonObject cellPara)
+    private static DocumentNode CellParagraphNode(JsonObject paragraph, JsonObject table, JsonObject cell, JsonObject cellPara, int depth = 0)
     {
         var tableOrdinal = Tables(paragraph).FindIndex(t => ReferenceEquals(t, table)) + 1;
         var text = TextProp(cellPara, "text");
+        var nestedTables = NestedTables(cellPara);
+        var path = TextProp(cellPara, "path");
+        if (string.IsNullOrWhiteSpace(path))
+            path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]/table[{tableOrdinal}]/cell[{IntProp(cell, "row")},{IntProp(cell, "col")}]/p[{IntProp(cellPara, "cellParagraphIndex") + 1}]";
+        var advancedPath = TextProp(cellPara, "advancedPath");
+        var children = new List<DocumentNode>();
+        if (depth > 0)
+        {
+            foreach (var nestedTable in nestedTables)
+            {
+                var tableNode = TableNode(paragraph, nestedTable);
+                if (depth > 1)
+                    tableNode.Children = TableCells(paragraph, nestedTable).Select(c => CellNode(paragraph, nestedTable, c, depth - 2)).ToList();
+                children.Add(tableNode);
+            }
+        }
+
         return new DocumentNode
         {
-            Path = $"/body/p[{IntProp(paragraph, "bodyIndex")}]/table[{tableOrdinal}]/cell[{IntProp(cell, "row")},{IntProp(cell, "col")}]/p[{IntProp(cellPara, "cellParagraphIndex") + 1}]",
+            Path = path,
             Type = "paragraph",
             Text = text,
             Preview = text.Length <= 80 ? text : text[..77] + "...",
+            ChildCount = nestedTables.Count,
+            Children = children,
             Format =
             {
                 ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
@@ -900,6 +1045,8 @@ $("pageNo").addEventListener("change", () => {
                 ["cellIndex"] = IntProp(cell, "cellIndex"),
                 ["cellParagraphIndex"] = IntProp(cellPara, "cellParagraphIndex"),
                 ["charLength"] = IntProp(cellPara, "charLength"),
+                ["pathJson"] = TextProp(cellPara, "pathJson"),
+                ["advancedPath"] = advancedPath,
                 ["char"] = JsonText(cellPara["charFormat"]),
                 ["para"] = JsonText(cellPara["paraFormat"]),
             }
@@ -972,13 +1119,13 @@ $("pageNo").addEventListener("change", () => {
                 case "bold":
                 case "italic":
                 case "underline":
-                    result[key.ToLowerInvariant()] = ParseBool(value);
+                    result[key.ToLowerInvariant()] = ParseBool(value, key);
                     break;
                 case "color":
-                    result["textColor"] = value;
+                    result["textColor"] = NormalizeHwpTextColor(value);
                     break;
                 case "size":
-                    result["fontSize"] = value;
+                    result["fontSize"] = ParseHwpFontSize(value);
                     break;
                 case "font":
                     result["fontFamily"] = value;
@@ -1044,11 +1191,55 @@ $("pageNo").addEventListener("change", () => {
         return result;
     }
 
-    private static bool ParseBool(string value)
-        => value.Equals("true", StringComparison.OrdinalIgnoreCase)
+    private static bool ParseBool(string value, string propertyName)
+    {
+        if (value.Equals("true", StringComparison.OrdinalIgnoreCase)
             || value.Equals("1", StringComparison.OrdinalIgnoreCase)
             || value.Equals("yes", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("on", StringComparison.OrdinalIgnoreCase);
+            || value.Equals("on", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (value.Equals("false", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("0", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("no", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("off", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        throw new CliException($"Invalid HWP/HWPX boolean value for {propertyName}: '{value}'.")
+        {
+            Code = "invalid_argument",
+            Suggestion = $"Use {propertyName}=true or {propertyName}=false."
+        };
+    }
+
+    private static int ParseHwpFontSize(string value)
+    {
+        var trimmed = value.Trim();
+        if (trimmed.EndsWith("pt", StringComparison.OrdinalIgnoreCase))
+            trimmed = trimmed[..^2].Trim();
+
+        if (!decimal.TryParse(trimmed, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var points)
+            || points <= 0)
+            throw new CliException($"Invalid HWP/HWPX font size: '{value}'.")
+            {
+                Code = "invalid_argument",
+                Suggestion = "Use a positive point size such as size=24 or size=10.5pt."
+            };
+
+        return (int)Math.Round(points * 100m, MidpointRounding.AwayFromZero);
+    }
+
+    private static string NormalizeHwpTextColor(string value)
+    {
+        var trimmed = value.Trim();
+        var hex = trimmed.StartsWith('#') ? trimmed[1..] : trimmed;
+        if (hex.Length != 6 || !Regex.IsMatch(hex, "^[0-9a-fA-F]{6}$"))
+            throw new CliException($"Invalid HWP/HWPX text color: '{value}'.")
+            {
+                Code = "invalid_argument",
+                Suggestion = "Use a six-digit hex color such as color=#FF0000 or color=FF0000."
+            };
+        return "#" + hex.ToUpperInvariant();
+    }
 
     private static bool IsCellOnlyProp(string key)
         => key.Equals("verticalAlign", StringComparison.OrdinalIgnoreCase)
@@ -1149,6 +1340,21 @@ $("pageNo").addEventListener("change", () => {
 
     private string AddTable(string parentPath, Dictionary<string, string> properties)
     {
+        if (TryGetCellParagraph(parentPath, out var cellPara, out var paragraphForCellPara, out var tableForCellPara, out var cellForCellPara))
+        {
+            if (!string.IsNullOrWhiteSpace(TextProp(tableForCellPara, "pathJson")))
+                throw Unsupported("add nested table inside nested table");
+            return AddNestedTable(parentPath, paragraphForCellPara, tableForCellPara, cellForCellPara, cellPara, properties);
+        }
+
+        if (TryGetCell(parentPath, out var cell, out var paragraphForCell, out var tableForCell))
+        {
+            if (!string.IsNullOrWhiteSpace(TextProp(tableForCell, "pathJson")))
+                throw Unsupported("add nested table inside nested table");
+            var firstPara = CellParagraphs(cell).FirstOrDefault() ?? new JsonObject { ["cellParagraphIndex"] = 0, ["charLength"] = 0 };
+            return AddNestedTable($"{parentPath}/p[{IntProp(firstPara, "cellParagraphIndex") + 1}]", paragraphForCell, tableForCell, cell, firstPara, properties);
+        }
+
         if (!TryGetParagraph(parentPath, out var paragraph))
             throw PathNotFound(parentPath);
 
@@ -1169,6 +1375,42 @@ $("pageNo").addEventListener("change", () => {
         RhwpBridgeRunner.Mutate(_filePath, _format.ToLowerInvariant(), operations);
         InvalidateTextCache();
         return $"/body/p[{IntProp(paragraph, "bodyIndex")}]/table[{nextOrdinal}]";
+    }
+
+    private string AddNestedTable(string parentPath, JsonObject paragraph, JsonObject table, JsonObject cell, JsonObject cellPara, Dictionary<string, string> properties)
+    {
+        var rows = ParsePositiveInt(properties, "rows");
+        var cols = ParsePositiveInt(properties, "cols");
+        var html = BuildHtmlTable(rows, cols);
+        RhwpBridgeRunner.Mutate(_filePath, _format.ToLowerInvariant(), [new JsonObject
+        {
+            ["kind"] = "pasteHtmlInCell",
+            ["sectionIndex"] = IntProp(paragraph, "sectionIndex"),
+            ["paragraphIndex"] = IntProp(paragraph, "paragraphIndex"),
+            ["controlIndex"] = IntProp(table, "controlIndex"),
+            ["cellIndex"] = IntProp(cell, "cellIndex"),
+            ["cellParagraphIndex"] = IntProp(cellPara, "cellParagraphIndex"),
+            ["charOffset"] = IntProp(cellPara, "charLength"),
+            ["html"] = html,
+            ["expectedRows"] = rows,
+            ["expectedCols"] = cols,
+        }]);
+        InvalidateTextCache();
+        return $"{parentPath}/table[1]";
+    }
+
+    private static string BuildHtmlTable(int rows, int cols)
+    {
+        var sb = new StringBuilder("<table>");
+        for (var row = 0; row < rows; row++)
+        {
+            sb.Append("<tr>");
+            for (var col = 0; col < cols; col++)
+                sb.Append("<td></td>");
+            sb.Append("</tr>");
+        }
+        sb.Append("</table>");
+        return sb.ToString();
     }
 
     private string AddCellParagraph(string parentPath, JsonObject paragraph, JsonObject table, JsonObject cell, Dictionary<string, string> properties)
@@ -1631,7 +1873,49 @@ $("pageNo").addEventListener("change", () => {
     {
         var bodyText = ExtractHwpBodyText();
         var previewText = ExtractHwpPreviewText();
-        return CharacterCount(bodyText) >= CharacterCount(previewText) ? bodyText : previewText;
+        var semanticText = ExtractRhwpTreeText();
+        var best = CharacterCount(bodyText) >= CharacterCount(previewText) ? bodyText : previewText;
+        return CharacterCount(best) >= CharacterCount(semanticText) ? best : semanticText;
+    }
+
+    private ExtractedText ExtractRhwpTreeText()
+    {
+        try
+        {
+            var response = RhwpBridgeRunner.InspectTree(_filePath);
+            var paragraphs = new List<string>();
+            foreach (var paragraph in (response.Tree?["paragraphs"] as JsonArray)?.OfType<JsonObject>() ?? [])
+            {
+                var text = TextProp(paragraph, "text");
+                if (!string.IsNullOrWhiteSpace(text))
+                    paragraphs.Add(text);
+                foreach (var tableText in Tables(paragraph).SelectMany(FlattenTableText))
+                    paragraphs.Add(tableText);
+            }
+            return new ExtractedText(paragraphs.Count > 0 ? "rhwp semantic tree" : "unavailable", ToParagraphs(paragraphs));
+        }
+        catch
+        {
+            return new ExtractedText("unavailable", []);
+        }
+    }
+
+    private static IEnumerable<string> FlattenTableText(JsonObject table)
+    {
+        foreach (var cell in TableCells(new JsonObject(), table))
+        {
+            foreach (var cellPara in CellParagraphs(cell))
+            {
+                var text = TextProp(cellPara, "text");
+                if (!string.IsNullOrWhiteSpace(text))
+                    yield return text;
+                foreach (var nestedTable in NestedTables(cellPara))
+                {
+                    foreach (var nestedText in FlattenTableText(nestedTable))
+                        yield return nestedText;
+                }
+            }
+        }
     }
 
     private ExtractedText ExtractHwpBodyText()

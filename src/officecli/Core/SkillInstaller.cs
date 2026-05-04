@@ -35,6 +35,7 @@ internal static class SkillInstaller
         ["pptx"]            = "officecli-pptx",
         ["word"]            = "officecli-docx",
         ["excel"]           = "officecli-xlsx",
+        ["hangul"]          = "officecli-hangul",
         ["morph-ppt"]       = "morph-ppt",
         ["morph-ppt-3d"]    = "morph-ppt-3d",
         ["pitch-deck"]      = "officecli-pitch-deck",
@@ -42,6 +43,8 @@ internal static class SkillInstaller
         ["data-dashboard"]  = "officecli-data-dashboard",
         ["financial-model"] = "officecli-financial-model",
     };
+
+    internal static string AvailableSkillNames => string.Join(", ", SkillMap.Keys);
 
     /// <summary>
     /// List all available skills with install status and description.

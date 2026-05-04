@@ -1,0 +1,144 @@
+{
+  "$schema": "../_schema.json",
+  "format": "hwp",
+  "element": "paragraph",
+  "parent": "body",
+  "operations": {
+    "add": true,
+    "set": true,
+    "get": true,
+    "query": true,
+    "remove": true
+  },
+  "addParent": "/body",
+  "paths": {
+    "positional": [
+      "/body/p[N]",
+      "/body/p[N]/table[T]/cell[R,C]/p[K]",
+      "/body/p[N]/footnote[F]/p[K]"
+    ]
+  },
+  "note": "HWP paragraph. Table-cell paragraphs and footnote paragraphs are addressable through their parent table/cell or footnote paths. Advanced aliases may use 0-based rhwp coordinates such as /section[S]/p[P]/control[C]/cell[I]/p[K].",
+  "children": [
+    {
+      "element": "table",
+      "pathSegment": "table",
+      "cardinality": "0..n"
+    },
+    {
+      "element": "footnote",
+      "pathSegment": "footnote",
+      "cardinality": "0..n"
+    }
+  ],
+  "properties": {
+    "text": {
+      "type": "string",
+      "description": "Paragraph text. For nested cell paragraphs, Set uses rhwp path-based cell text replacement when pathJson is available.",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop text=\"본문\""
+      ],
+      "readback": "plain paragraph text",
+      "enforcement": "strict"
+    },
+    "bold": {
+      "type": "bool",
+      "description": "Bold formatting for supported HWP paragraph text runs.",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop bold=true"
+      ],
+      "readback": "true when set",
+      "enforcement": "report"
+    },
+    "italic": {
+      "type": "bool",
+      "description": "Italic formatting for supported HWP paragraph text runs.",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop italic=true"
+      ],
+      "readback": "true when set",
+      "enforcement": "report"
+    },
+    "underline": {
+      "type": "bool",
+      "description": "Underline formatting for supported HWP paragraph text runs.",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop underline=true"
+      ],
+      "readback": "true when set",
+      "enforcement": "report"
+    },
+    "size": {
+      "type": "length",
+      "description": "Text font size in points. Bare numbers are interpreted as points.",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop size=24",
+        "--prop size=10.5pt"
+      ],
+      "readback": "font size when available",
+      "enforcement": "report"
+    },
+    "font": {
+      "type": "string",
+      "description": "Text font family. OfficeCLI resolves the name to an HWP font id before applying formatting.",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop font=Arial"
+      ],
+      "readback": "font family when available",
+      "enforcement": "report"
+    },
+    "color": {
+      "type": "color",
+      "description": "Text color for supported HWP paragraph text runs. Accepts #RRGGBB or RRGGBB.",
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop color=#ff0000",
+        "--prop color=FF0000"
+      ],
+      "readback": "hex color when available",
+      "enforcement": "report"
+    },
+    "alignment": {
+      "type": "enum",
+      "description": "Paragraph horizontal alignment.",
+      "aliases": [
+        "align"
+      ],
+      "values": [
+        "left",
+        "right",
+        "center",
+        "justify",
+        "distribute"
+      ],
+      "add": true,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop alignment=center"
+      ],
+      "readback": "alignment token when available",
+      "enforcement": "report"
+    }
+  }
+}

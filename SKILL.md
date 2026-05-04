@@ -457,6 +457,16 @@ officecli raw memo.hwp /hwp/FileHeader                # read HWP CFB stream
 | `data-dashboard` | CSV/tabular data → KPI / analytics / executive dashboards with charts and sparklines. NOT for raw data tracking (route those to `excel`) |
 
 Example: a fundraising deck task → `officecli load_skill pitch-deck` → use the printed rules.
+ 
+### Hangul (.hwp/.hwpx)
+
+| Name | When to use | Layer |
+|------|-------------|-------|
+| `hangul` | HWP/HWPX documents: create, inspect, validate, text edits, table/cell/footnote paths, HWPX raw XML, read-only HWP raw streams | **base** |
+
+The Hangul skill gives more detailed HWP/HWPX workflow rules and QA steps. The supported command surface remains the installed CLI's `officecli help hwp` and `officecli help hwpx`; OOXML schema help does not apply.
+Example: a hwp/hwpx workflow task → `officecli load_skill hangul` → use the printed rules.
+Example: a fundraising deck task → `officecli load_skill pitch-deck` → use the printed rules.
 
 ---
 

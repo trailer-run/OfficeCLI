@@ -63,7 +63,7 @@ static partial class CommandBuilder
                 "  officecli skills <agent>                Install base SKILL.md to a specific agent",
                 "  officecli skills list                   List all available skills",
                 "",
-                "Skills: pptx, word, excel, morph-ppt, pitch-deck, academic-paper, data-dashboard, financial-model",
+                "Skills: " + SkillInstaller.AvailableSkillNames,
                 "Agents: claude, copilot, codex, cursor, windsurf, minimax, openclaw, nanobot, zeroclaw, hermes, all",
             },
             ["load_skill"] = new[]
@@ -104,7 +104,7 @@ static partial class CommandBuilder
     {
         var formatArg = new Argument<string?>("format")
         {
-            Description = "Document format: docx/xlsx/pptx (aliases: word, excel, ppt, powerpoint). Omit to list formats.",
+            Description = "Document format: docx/xlsx/pptx/hwp/hwpx (aliases: word, excel, ppt, powerpoint). Omit to list formats.",
             Arity = ArgumentArity.ZeroOrOne,
         };
         var secondArg = new Argument<string?>("verb-or-element")
@@ -277,7 +277,7 @@ static partial class CommandBuilder
                 Console.WriteLine();
             }
 
-            Console.WriteLine("Schema Reference (docx/xlsx/pptx):");
+            Console.WriteLine("Capability Reference:");
             Console.WriteLine("  officecli help <format>                         List all elements");
             Console.WriteLine("  officecli help <format> <verb>                  Elements supporting the verb");
             Console.WriteLine("  officecli help <format> <element>               Full element detail");
@@ -293,34 +293,6 @@ static partial class CommandBuilder
             Console.WriteLine("  Aliases: word→docx, excel→xlsx, ppt/powerpoint→pptx");
             Console.WriteLine();
             Console.WriteLine("Tip: most shells expand [brackets] — quote paths: officecli get doc.docx \"/body/p[1]\"");
-            return 0;
-        }
-
-        if (format.Equals("hwp", StringComparison.OrdinalIgnoreCase)
-            || format.Equals("hwpx", StringComparison.OrdinalIgnoreCase))
-        {
-            Console.WriteLine($"{format.ToLowerInvariant()} support:");
-            Console.WriteLine("  create <file.hwp|file.hwpx>");
-            Console.WriteLine("  view <file> text|annotated|outline|stats|html");
-            Console.WriteLine("  get <file> / or /body/p[N] [--depth 2]");
-            Console.WriteLine("  get <file> /body/p[N]/table[T]/cell[R,C]/p[K]");
-            Console.WriteLine("  get <file> /body/p[N]/footnote[F]/p[K]");
-            Console.WriteLine("  query <file> paragraph|table|cell|footnote");
-            Console.WriteLine("  set <file> /body/p[N] --prop text=... [--prop bold=true --prop color=#ff0000]");
-            Console.WriteLine("  set <file> /body/p[N]/table[T]/cell[R,C]/p[K] --prop text=...");
-            Console.WriteLine("  add <file> /body --type p --prop text=...");
-            Console.WriteLine("  add <file> /body/p[N] --type table --prop rows=R --prop cols=C");
-            Console.WriteLine("  add <file> /body/p[N] --type footnote --prop text=...");
-            Console.WriteLine("  remove <file> /body/p[N]");
-            Console.WriteLine("  move <file> /body/p[N] --index I|--after /body/p[M]|--before /body/p[M]");
-            Console.WriteLine("  add <file> /body --from /body/p[N] [--index I|--after /body/p[M]|--before /body/p[M]]");
-            Console.WriteLine("  raw <file.hwpx> /hwpx[/zip-entry]              Read HWPX ZIP entries");
-            Console.WriteLine("  raw-set <file.hwpx> /hwpx/...xml --xpath ...   Modify existing XML ZIP entries only");
-            Console.WriteLine("  raw <file.hwp> /hwp[/storage/stream]           Read HWP CFB streams");
-            Console.WriteLine("  validate <file>");
-            Console.WriteLine();
-            Console.WriteLine("Advanced alias paths use 0-based rhwp coordinates: /section[S]/p[P]/control[C].");
-            Console.WriteLine("HWP raw-set and HWP/HWPX add-part are unsupported; HWP CFB streams are read-only.");
             return 0;
         }
 

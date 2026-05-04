@@ -1,0 +1,41 @@
+{
+  "$schema": "../_schema.json",
+  "format": "hwp",
+  "element": "footnote",
+  "parent": "paragraph",
+  "operations": {
+    "add": true,
+    "set": false,
+    "get": true,
+    "query": true,
+    "remove": false
+  },
+  "addParent": "/body/p[N]",
+  "paths": {
+    "positional": [
+      "/body/p[N]/footnote[F]"
+    ]
+  },
+  "note": "HWP footnote control. Footnote paragraphs are addressed below the footnote path.",
+  "children": [
+    {
+      "element": "paragraph",
+      "pathSegment": "p",
+      "cardinality": "1..n"
+    }
+  ],
+  "properties": {
+    "text": {
+      "type": "string",
+      "description": "Footnote text when adding a footnote.",
+      "add": true,
+      "set": false,
+      "get": true,
+      "examples": [
+        "--prop text=\"각주 내용\""
+      ],
+      "readback": "flattened footnote text",
+      "enforcement": "strict"
+    }
+  }
+}

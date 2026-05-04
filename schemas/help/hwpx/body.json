@@ -1,0 +1,28 @@
+{
+  "$schema": "../_schema.json",
+  "format": "hwpx",
+  "element": "body",
+  "container": true,
+  "operations": {
+    "add": true,
+    "set": false,
+    "get": true,
+    "query": false,
+    "remove": false
+  },
+  "paths": {
+    "positional": [
+      "/",
+      "/body"
+    ]
+  },
+  "note": "Document body container for HWPX semantic paths. Add paragraphs at /body; Get / or /body returns the document tree.",
+  "children": [
+    {
+      "element": "paragraph",
+      "pathSegment": "p",
+      "cardinality": "0..n"
+    }
+  ],
+  "properties": {}
+}

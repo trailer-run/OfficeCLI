@@ -1,0 +1,79 @@
+{
+  "$schema": "../_schema.json",
+  "format": "hwpx",
+  "element": "table",
+  "parent": "paragraph",
+  "operations": {
+    "add": true,
+    "set": false,
+    "get": true,
+    "query": true,
+    "remove": true
+  },
+  "addParent": [
+    "/body/p[N]",
+    "/body/p[N]/table[T]/cell[R,C]",
+    "/body/p[N]/table[T]/cell[R,C]/p[K]"
+  ],
+  "paths": {
+    "positional": [
+      "/body/p[N]/table[T]",
+      "/body/p[N]/table[T]/cell[R,C]/p[K]/table[T]"
+    ]
+  },
+  "note": "HWPX table. Query returns top-level and nested tables in document order. Nested table paths extend the natural path recursively, for example /body/p[1]/table[1]/cell[1,1]/p[1]/table[1]. Advanced aliases may use /section[S]/p[P]/control[C]. Nested table row/column/merge/split edits are unsupported.",
+  "children": [
+    {
+      "element": "cell",
+      "pathSegment": "cell",
+      "cardinality": "1..n"
+    }
+  ],
+  "properties": {
+    "rows": {
+      "type": "number",
+      "description": "Number of rows when adding a table; read back from table dimensions.",
+      "add": true,
+      "set": false,
+      "get": true,
+      "examples": [
+        "--prop rows=2"
+      ],
+      "readback": "row count",
+      "enforcement": "strict"
+    },
+    "cols": {
+      "type": "number",
+      "description": "Number of columns when adding a table; read back from table dimensions.",
+      "aliases": [
+        "columns"
+      ],
+      "add": true,
+      "set": false,
+      "get": true,
+      "examples": [
+        "--prop cols=3"
+      ],
+      "readback": "column count",
+      "enforcement": "strict"
+    },
+    "pathJson": {
+      "type": "string",
+      "description": "Internal rhwp path for nested table/cell operations.",
+      "add": false,
+      "set": false,
+      "get": true,
+      "readback": "JSON array of rhwp path steps",
+      "enforcement": "report"
+    },
+    "advancedPath": {
+      "type": "string",
+      "description": "0-based rhwp alias path.",
+      "add": false,
+      "set": false,
+      "get": true,
+      "readback": "advanced alias path",
+      "enforcement": "report"
+    }
+  }
+}

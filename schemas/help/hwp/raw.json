@@ -1,0 +1,21 @@
+{
+  "$schema": "../_schema.json",
+  "format": "hwp",
+  "element": "raw",
+  "container": true,
+  "operations": {
+    "add": false,
+    "set": false,
+    "get": true,
+    "query": false,
+    "remove": false
+  },
+  "paths": {
+    "positional": [
+      "/hwp",
+      "/hwp/storage/stream"
+    ]
+  },
+  "note": "Raw HWP CFB stream inspection. HWP raw-set and add-part are unsupported; use semantic commands for supported edits.",
+  "properties": {}
+}

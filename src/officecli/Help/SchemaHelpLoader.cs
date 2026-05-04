@@ -12,7 +12,7 @@ namespace OfficeCli.Help;
 /// </summary>
 internal static class SchemaHelpLoader
 {
-    private static readonly string[] CanonicalFormats = { "docx", "xlsx", "pptx" };
+    private static readonly string[] CanonicalFormats = { "docx", "xlsx", "pptx", "hwp", "hwpx" };
 
     private static readonly Dictionary<string, string> FormatAliases =
         new(StringComparer.OrdinalIgnoreCase)
@@ -24,6 +24,8 @@ internal static class SchemaHelpLoader
             ["pptx"] = "pptx",
             ["ppt"] = "pptx",
             ["powerpoint"] = "pptx",
+            ["hwp"] = "hwp",
+            ["hwpx"] = "hwpx",
         };
 
     // Manifest index: canonical key "schemas/help/{format}/{element}.json"
@@ -86,7 +88,8 @@ internal static class SchemaHelpLoader
         var suggestion = best != null ? $" Did you mean: {best}?" : "";
         throw new InvalidOperationException(
             $"error: unknown format '{input}'.{suggestion}\n" +
-            $"Use: officecli help");
+            $"Use: officecli help\n" +
+            $"Formats: docx, xlsx, pptx, hwp, hwpx.");
     }
 
     internal static IReadOnlyList<string> ListElements(string format)

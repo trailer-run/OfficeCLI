@@ -1,0 +1,116 @@
+{
+  "$schema": "../_schema.json",
+  "format": "hwpx",
+  "element": "cell",
+  "parent": "table",
+  "operations": {
+    "add": false,
+    "set": true,
+    "get": true,
+    "query": true,
+    "remove": false
+  },
+  "paths": {
+    "positional": [
+      "/body/p[N]/table[T]/cell[R,C]",
+      "/body/p[N]/table[T]/cell[R,C]/p[K]/table[T]/cell[R,C]"
+    ]
+  },
+  "note": "HWPX table cell. Query returns cells from top-level and nested tables in document order. Cell text is the flattened text of child paragraphs. Set cell-level layout with verticalAlign/textDirection here; set text formatting on the child paragraph path such as /body/p[N]/table[T]/cell[R,C]/p[K].",
+  "children": [
+    {
+      "element": "paragraph",
+      "pathSegment": "p",
+      "cardinality": "1..n"
+    }
+  ],
+  "properties": {
+    "text": {
+      "type": "string",
+      "description": "Cell text. Set writes the cell's paragraph text when supported.",
+      "add": false,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop text=\"확인\""
+      ],
+      "readback": "flattened cell text",
+      "enforcement": "strict"
+    },
+    "verticalAlign": {
+      "type": "enum",
+      "description": "Vertical alignment of cell contents.",
+      "aliases": [
+        "vertical-align"
+      ],
+      "values": [
+        "top",
+        "center",
+        "bottom"
+      ],
+      "add": false,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop verticalAlign=center"
+      ],
+      "readback": "cell vertical alignment when available",
+      "enforcement": "report"
+    },
+    "textDirection": {
+      "type": "enum",
+      "description": "Cell text flow direction.",
+      "aliases": [
+        "text-direction"
+      ],
+      "values": [
+        "horizontal",
+        "vertical"
+      ],
+      "add": false,
+      "set": true,
+      "get": true,
+      "examples": [
+        "--prop textDirection=vertical"
+      ],
+      "readback": "cell text direction when available",
+      "enforcement": "report"
+    },
+    "row": {
+      "type": "number",
+      "description": "1-based row index in the exposed natural path.",
+      "add": false,
+      "set": false,
+      "get": true,
+      "readback": "row number",
+      "enforcement": "report"
+    },
+    "col": {
+      "type": "number",
+      "description": "1-based column index in the exposed natural path.",
+      "add": false,
+      "set": false,
+      "get": true,
+      "readback": "column number",
+      "enforcement": "report"
+    },
+    "pathJson": {
+      "type": "string",
+      "description": "Internal rhwp path for nested cell operations.",
+      "add": false,
+      "set": false,
+      "get": true,
+      "readback": "JSON array of rhwp path steps",
+      "enforcement": "report"
+    },
+    "advancedPath": {
+      "type": "string",
+      "description": "0-based rhwp alias path.",
+      "add": false,
+      "set": false,
+      "get": true,
+      "readback": "advanced alias path",
+      "enforcement": "report"
+    }
+  }
+}

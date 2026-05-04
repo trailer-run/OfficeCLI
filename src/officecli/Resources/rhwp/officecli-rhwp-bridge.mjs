@@ -71,6 +71,25 @@ function parseJson(value, fallback = null) {
   }
 }
 
+function normalizeCharFormatProps(doc, props) {
+  const normalized = { ...(props || {}) };
+  const fontFamily = normalized.fontFamily;
+  delete normalized.fontFamily;
+
+  if (fontFamily != null && String(fontFamily).trim() !== "") {
+    if (typeof doc.findOrCreateFontId !== "function") {
+      throw new Error("unsupported_operation: rhwp does not expose font creation for this document.");
+    }
+    const fontId = doc.findOrCreateFontId(String(fontFamily).trim());
+    if (!Number.isInteger(fontId) || fontId < 0) {
+      throw new Error(`invalid_argument: unable to resolve HWP/HWPX font '${fontFamily}'.`);
+    }
+    normalized.fontId = fontId;
+  }
+
+  return normalized;
+}
+
 function tryRead(fn, fallback = null) {
   try {
     return fn();
@@ -79,10 +98,169 @@ function tryRead(fn, fallback = null) {
   }
 }
 
+function pathJson(pathSteps) {
+  return pathSteps && pathSteps.length > 0 ? JSON.stringify(pathSteps) : null;
+}
+
+function pathKey(pathSteps) {
+  return pathJson(pathSteps) ?? "";
+}
+
+function clonePathSteps(pathSteps) {
+  return pathSteps.map(step => ({ ...step }));
+}
+
+function cellCoordinates(cellIndex, colCount, cellInfo = null) {
+  const row = Number.isInteger(cellInfo?.row) ? cellInfo.row + 1 : Math.floor(cellIndex / colCount) + 1;
+  const col = Number.isInteger(cellInfo?.col) ? cellInfo.col + 1 : (cellIndex % colCount) + 1;
+  return { row, col };
+}
+
+function ensureTextMeasure() {
+  if (typeof globalThis.measureTextWidth !== "function") {
+    globalThis.measureTextWidth = text => String(text ?? "").length * 600;
+  }
+}
+
+function canonicalTablePath(cellPath) {
+  const canonical = clonePathSteps(cellPath);
+  const last = canonical.at(-1);
+  if (last) {
+    last.cellIndex = 0;
+    last.cellParaIndex = 0;
+  }
+  return canonical;
+}
+
+function collectNestedTablePaths(doc) {
+  const byParent = new Map();
+  ensureTextMeasure();
+  const pageCount = tryRead(() => doc.pageCount(), 0);
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+    const layout = parseJson(tryRead(() => doc.getPageTextLayout(pageIndex), null), null);
+    const runs = Array.isArray(layout?.runs) ? layout.runs : [];
+    for (const run of runs) {
+      const cellPath = Array.isArray(run.cellPath) ? run.cellPath : [];
+      if (cellPath.length < 2) continue;
+      const tablePath = canonicalTablePath(cellPath);
+      const parentPath = tablePath.slice(0, -1);
+      const parentKey = pathKey(parentPath);
+      const tableKey = pathKey(tablePath);
+      if (!byParent.has(parentKey)) byParent.set(parentKey, new Map());
+      byParent.get(parentKey).set(tableKey, tablePath);
+    }
+  }
+  return byParent;
+}
+
+function readCellParagraph(doc, sectionIndex, paragraphIndex, table, cell, cellParagraphIndex, cellPathSteps, naturalPath, advancedPath) {
+  const cellPathJson = pathJson(cellPathSteps);
+  const charLength = table.pathSteps
+    ? tryRead(() => doc.getCellParagraphLengthByPath(sectionIndex, paragraphIndex, cellPathJson), 0)
+    : tryRead(() => doc.getCellParagraphLength(sectionIndex, paragraphIndex, table.controlIndex, cell.cellIndex, cellParagraphIndex), 0);
+  const text = table.pathSteps
+    ? tryRead(() => doc.getTextInCellByPath(sectionIndex, paragraphIndex, cellPathJson, 0, charLength), "")
+    : tryRead(() => doc.getTextInCell(sectionIndex, paragraphIndex, table.controlIndex, cell.cellIndex, cellParagraphIndex, 0, charLength), "");
+  return {
+    cellParagraphIndex,
+    charLength,
+    text,
+    path: naturalPath,
+    advancedPath,
+    pathSteps: cellPathSteps,
+    pathJson: cellPathJson,
+    charFormat: table.pathSteps ? null : parseJson(tryRead(() => doc.getCellCharPropertiesAt(sectionIndex, paragraphIndex, table.controlIndex, cell.cellIndex, cellParagraphIndex, 0), null)),
+    paraFormat: table.pathSteps ? null : parseJson(tryRead(() => doc.getCellParaPropertiesAt(sectionIndex, paragraphIndex, table.controlIndex, cell.cellIndex, cellParagraphIndex), null)),
+    tables: [],
+  };
+}
+
+function readTableCells(doc, sectionIndex, paragraphIndex, table, naturalPath, advancedPath, depthRemaining, nestedTablePaths) {
+  const cells = [];
+  const colCount = table.colCount || 1;
+  for (let cellIndex = 0; cellIndex < table.cellCount; cellIndex++) {
+    const cellPathStepsBase = table.pathSteps
+      ? table.pathSteps.map((step, index) => index === table.pathSteps.length - 1
+        ? { ...step, cellIndex, cellParaIndex: 0 }
+        : { ...step })
+      : [{ controlIndex: table.controlIndex, cellIndex, cellParaIndex: 0 }];
+    const cellPathJsonBase = pathJson(cellPathStepsBase);
+    const info = table.pathSteps
+      ? parseJson(tryRead(() => doc.getCellInfoByPath(sectionIndex, paragraphIndex, cellPathJsonBase), null))
+      : null;
+    const { row, col } = cellCoordinates(cellIndex, colCount, info);
+    const cellPath = `${naturalPath}/cell[${row},${col}]`;
+    const cellAdvancedPath = `${advancedPath}/cell[${cellIndex}]`;
+    const cellParagraphCount = table.pathSteps
+      ? tryRead(() => doc.getCellParagraphCountByPath(sectionIndex, paragraphIndex, cellPathJsonBase), 0)
+      : tryRead(() => doc.getCellParagraphCount(sectionIndex, paragraphIndex, table.controlIndex, cellIndex), 0);
+    const paragraphs = [];
+    for (let cellParagraphIndex = 0; cellParagraphIndex < cellParagraphCount; cellParagraphIndex++) {
+      const cellPathSteps = table.pathSteps
+        ? table.pathSteps.map((step, index) => index === table.pathSteps.length - 1
+          ? { ...step, cellIndex, cellParaIndex: cellParagraphIndex }
+          : { ...step })
+        : [{ controlIndex: table.controlIndex, cellIndex, cellParaIndex: cellParagraphIndex }];
+      const cellPara = readCellParagraph(
+        doc,
+        sectionIndex,
+        paragraphIndex,
+        table,
+        { cellIndex },
+        cellParagraphIndex,
+        cellPathSteps,
+        `${cellPath}/p[${cellParagraphIndex + 1}]`,
+        `${cellAdvancedPath}/p[${cellParagraphIndex}]`);
+      if (depthRemaining > 0 && nestedTablePaths) {
+        const nestedPaths = Array.from(nestedTablePaths.get(pathKey(cellPathSteps))?.values() ?? []);
+        nestedPaths.forEach((nestedPath, index) => {
+          const nested = readNestedTable(doc, sectionIndex, paragraphIndex, cellPara, nestedPath, index + 1, depthRemaining - 1, nestedTablePaths);
+          if (nested) cellPara.tables.push(nested);
+        });
+      }
+      paragraphs.push(cellPara);
+    }
+    cells.push({
+      cellIndex,
+      row,
+      col,
+      path: cellPath,
+      advancedPath: cellAdvancedPath,
+      pathSteps: cellPathStepsBase,
+      pathJson: cellPathJsonBase,
+      properties: table.pathSteps ? info : parseJson(tryRead(() => doc.getCellProperties(sectionIndex, paragraphIndex, table.controlIndex, cellIndex), null)),
+      paragraphs,
+    });
+  }
+  return cells;
+}
+
+function readNestedTable(doc, sectionIndex, paragraphIndex, cellPara, tablePathSteps, tableOrdinal, depthRemaining, nestedTablePaths) {
+  const tablePathJson = pathJson(tablePathSteps);
+  const dimensions = tryRead(() => parseJson(doc.getTableDimensionsByPath(sectionIndex, paragraphIndex, tablePathJson)));
+  if (!dimensions || !Number.isInteger(dimensions.cellCount)) return null;
+  const table = {
+    controlIndex: tablePathSteps.at(-1)?.controlIndex ?? 0,
+    textOffset: null,
+    rowCount: dimensions.rowCount,
+    colCount: dimensions.colCount,
+    cellCount: dimensions.cellCount,
+    path: `${cellPara.path}/table[${tableOrdinal}]`,
+    advancedPath: `${cellPara.advancedPath}/control[${tablePathSteps.at(-1)?.controlIndex ?? 0}]`,
+    pathSteps: tablePathSteps,
+    pathJson: tablePathJson,
+    properties: null,
+    cells: [],
+  };
+  table.cells = readTableCells(doc, sectionIndex, paragraphIndex, table, table.path, table.advancedPath, depthRemaining, nestedTablePaths);
+  return table;
+}
+
 function inspectTree(doc) {
   const paragraphs = [];
   let bodyIndex = 1;
   const sectionCount = doc.getSectionCount();
+  const nestedTablePaths = collectNestedTablePaths(doc);
   for (let sectionIndex = 0; sectionIndex < sectionCount; sectionIndex++) {
     const paragraphCount = doc.getParagraphCount(sectionIndex);
     for (let paragraphIndex = 0; paragraphIndex < paragraphCount; paragraphIndex++) {
@@ -95,37 +273,25 @@ function inspectTree(doc) {
       for (let controlIndex = 0; controlIndex < controlPositions.length; controlIndex++) {
         const dimensions = tryRead(() => parseJson(doc.getTableDimensions(sectionIndex, paragraphIndex, controlIndex)));
         if (dimensions && Number.isInteger(dimensions.cellCount)) {
-          const cells = [];
-          const colCount = dimensions.colCount || 1;
-          for (let cellIndex = 0; cellIndex < dimensions.cellCount; cellIndex++) {
-            const cellParagraphs = [];
-            const cellParagraphCount = tryRead(() => doc.getCellParagraphCount(sectionIndex, paragraphIndex, controlIndex, cellIndex), 0);
-            for (let cellParagraphIndex = 0; cellParagraphIndex < cellParagraphCount; cellParagraphIndex++) {
-              const cellCharLength = tryRead(() => doc.getCellParagraphLength(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex), 0);
-              cellParagraphs.push({
-                cellParagraphIndex,
-                charLength: cellCharLength,
-                text: tryRead(() => doc.getTextInCell(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex, 0, cellCharLength), ""),
-                charFormat: parseJson(tryRead(() => doc.getCellCharPropertiesAt(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex, 0), null)),
-                paraFormat: parseJson(tryRead(() => doc.getCellParaPropertiesAt(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex), null)),
-              });
-            }
-            cells.push({
-              cellIndex,
-              row: Math.floor(cellIndex / colCount) + 1,
-              col: (cellIndex % colCount) + 1,
-              properties: parseJson(tryRead(() => doc.getCellProperties(sectionIndex, paragraphIndex, controlIndex, cellIndex), null)),
-              paragraphs: cellParagraphs,
-            });
-          }
-          tables.push({
+          const tableOrdinal = tables.length + 1;
+          const tablePath = `/body/p[${bodyIndex}]/table[${tableOrdinal}]`;
+          const tableAdvancedPath = `/section[${sectionIndex}]/p[${paragraphIndex}]/control[${controlIndex}]`;
+          const table = {
             controlIndex,
             textOffset: controlPositions[controlIndex],
             rowCount: dimensions.rowCount,
             colCount: dimensions.colCount,
             cellCount: dimensions.cellCount,
+            path: tablePath,
+            advancedPath: tableAdvancedPath,
+            pathSteps: null,
+            pathJson: null,
             properties: parseJson(tryRead(() => doc.getTableProperties(sectionIndex, paragraphIndex, controlIndex), null)),
-            cells,
+            cells: [],
+          };
+          table.cells = readTableCells(doc, sectionIndex, paragraphIndex, table, tablePath, tableAdvancedPath, 8, nestedTablePaths);
+          tables.push({
+            ...table,
           });
           continue;
         }
@@ -211,7 +377,8 @@ function applyOperation(doc, op) {
       const sectionIndex = op.sectionIndex ?? 0;
       const paragraphIndex = op.paragraphIndex ?? 0;
       const end = op.end ?? doc.getParagraphLength(sectionIndex, paragraphIndex);
-      doc.applyCharFormat(sectionIndex, paragraphIndex, op.start ?? 0, end, JSON.stringify(op.props || {}));
+      const props = normalizeCharFormatProps(doc, op.props);
+      doc.applyCharFormat(sectionIndex, paragraphIndex, op.start ?? 0, end, JSON.stringify(props));
       return doc;
     }
     case "applyParaFormat": {
@@ -234,6 +401,32 @@ function applyOperation(doc, op) {
       const length = op.length ?? doc.getCellParagraphLength(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex);
       if (length > 0) doc.deleteTextInCell(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex, 0, length);
       doc.insertTextInCell(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex, 0, op.text ?? "");
+      return doc;
+    }
+    case "replaceCellTextByPath": {
+      const sectionIndex = op.sectionIndex ?? 0;
+      const paragraphIndex = op.paragraphIndex ?? 0;
+      const pathJson = op.pathJson ?? "[]";
+      const length = op.length ?? doc.getCellParagraphLengthByPath(sectionIndex, paragraphIndex, pathJson);
+      if (length > 0) doc.deleteTextInCellByPath(sectionIndex, paragraphIndex, pathJson, 0, length);
+      doc.insertTextInCellByPath(sectionIndex, paragraphIndex, pathJson, 0, op.text ?? "");
+      return doc;
+    }
+    case "pasteHtmlInCell": {
+      const sectionIndex = op.sectionIndex ?? 0;
+      const paragraphIndex = op.paragraphIndex ?? 0;
+      const controlIndex = op.controlIndex ?? 0;
+      const cellIndex = op.cellIndex ?? 0;
+      const cellParagraphIndex = op.cellParagraphIndex ?? 0;
+      const charOffset = op.charOffset ?? doc.getCellParagraphLength(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex);
+      doc.pasteHtmlInCell(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex, charOffset, op.html ?? "");
+      if (op.expectedRows && op.expectedCols) {
+        const nestedPath = JSON.stringify([{ controlIndex, cellIndex, cellParaIndex: cellParagraphIndex }]);
+        const dimensions = parseJson(doc.getTableDimensionsByPath(sectionIndex, paragraphIndex, nestedPath), {});
+        if (dimensions.rowCount !== op.expectedRows || dimensions.colCount !== op.expectedCols) {
+          throw new Error("unsupported_operation: rhwp pasteHtmlInCell did not create a nested table for this document.");
+        }
+      }
       return doc;
     }
     case "insertCellParagraph": {
@@ -273,7 +466,8 @@ function applyOperation(doc, op) {
       const cellIndex = op.cellIndex ?? 0;
       const cellParagraphIndex = op.cellParagraphIndex ?? 0;
       const end = op.end ?? doc.getCellParagraphLength(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex);
-      doc.applyCharFormatInCell(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex, op.start ?? 0, end, JSON.stringify(op.props || {}));
+      const props = normalizeCharFormatProps(doc, op.props);
+      doc.applyCharFormatInCell(sectionIndex, paragraphIndex, controlIndex, cellIndex, cellParagraphIndex, op.start ?? 0, end, JSON.stringify(props));
       return doc;
     }
     case "applyCellParaFormat": {

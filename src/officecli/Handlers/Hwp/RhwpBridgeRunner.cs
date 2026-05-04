@@ -189,6 +189,7 @@ internal static class RhwpBridgeRunner
         {
             Code = message.Contains("password", StringComparison.OrdinalIgnoreCase)
                 || message.Contains("encrypted", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("unsupported_operation", StringComparison.OrdinalIgnoreCase)
                     ? "unsupported_operation"
                     : "corrupt_file",
             Suggestion = "Verify the HWP/HWPX file can be opened and is not password-protected or corrupted."
