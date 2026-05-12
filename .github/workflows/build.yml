@@ -61,8 +61,8 @@ jobs:
         run: |
           version_args=()
           if [ -n "${OFFICECLI_VERSION:-}" ]; then
-            version_args+=("/p:Version=$OFFICECLI_VERSION")
-            version_args+=("/p:InformationalVersion=$OFFICECLI_VERSION")
+            version_args+=("-p:Version=$OFFICECLI_VERSION")
+            version_args+=("-p:InformationalVersion=$OFFICECLI_VERSION")
           fi
           dotnet publish src/officecli/officecli.csproj -c Release -r ${{ matrix.rid }} -o publish --nologo "${version_args[@]}"
 
