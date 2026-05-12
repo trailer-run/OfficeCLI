@@ -2,7 +2,7 @@
 
 > **OfficeCLI 是全球首个、也是最好的专为 AI 智能体设计的 Office 套件。**
 
-**让任何 AI 智能体完全掌控 Word、Excel 和 PowerPoint——只需一行代码。**
+**让任何 AI 智能体完全掌控 Word、Excel、PowerPoint 和 Hangul HWP/HWPX 文档——只需一行代码。**
 
 开源免费。单一可执行文件。无需安装 Office。零依赖。全平台运行。
 
@@ -140,6 +140,14 @@ officecli get deck.pptx '/slide[1]/shape[1]' --json
 }
 ```
 
+```bash
+# 创建并编辑 HWPX 备忘录
+officecli create memo.hwpx
+officecli add memo.hwpx /body --type p --prop text="会议备忘录"
+officecli set memo.hwpx '/body/p[1]' --prop text="更新后的会议备忘录" --prop bold=true
+officecli validate memo.hwpx
+```
+
 ## 为什么选择 OfficeCLI？
 
 以前需要 50 行 Python 和 3 个独立库：
@@ -174,6 +182,8 @@ officecli add deck.pptx / --type slide --prop title="Q4 Report"
 | Word (.docx) | ✅ | ✅ | ✅ |
 | Excel (.xlsx) | ✅ | ✅ | ✅ |
 | PowerPoint (.pptx) | ✅ | ✅ | ✅ |
+| Hangul HWP (.hwp) | ✅ | 支持范围内 | ✅ |
+| Hangul HWPX (.hwpx) | ✅ | ✅ | ✅ |
 
 **Word** — 完整的 [i18n 与 RTL 支持](https://github.com/iOfficeAI/OfficeCLI/wiki/i18n)（按脚本字体槽位、按脚本 BCP-47 语言标签 `lang.latin/ea/cs`、复杂脚本粗体/斜体/字号、`direction=rtl` 在段落/文本片段/节/表格/样式/页眉/页脚/docDefaults 间级联、`rtlGutter` + `pgBorders` 简写、印地语/阿拉伯语/泰语/中日韩本地化页码）、[段落](https://github.com/iOfficeAI/OfficeCLI/wiki/word-paragraph)、[文本片段](https://github.com/iOfficeAI/OfficeCLI/wiki/word-run)、[表格](https://github.com/iOfficeAI/OfficeCLI/wiki/word-table)、[样式](https://github.com/iOfficeAI/OfficeCLI/wiki/word-style)、[页眉/页脚](https://github.com/iOfficeAI/OfficeCLI/wiki/word-header-footer)、[图片](https://github.com/iOfficeAI/OfficeCLI/wiki/word-picture)（PNG/JPG/GIF/SVG）、[公式](https://github.com/iOfficeAI/OfficeCLI/wiki/word-equation)、[批注](https://github.com/iOfficeAI/OfficeCLI/wiki/word-comment)、[脚注](https://github.com/iOfficeAI/OfficeCLI/wiki/word-footnote)、[水印](https://github.com/iOfficeAI/OfficeCLI/wiki/word-watermark)、[书签](https://github.com/iOfficeAI/OfficeCLI/wiki/word-bookmark)、[目录](https://github.com/iOfficeAI/OfficeCLI/wiki/word-toc)、[图表](https://github.com/iOfficeAI/OfficeCLI/wiki/word-chart)、[超链接](https://github.com/iOfficeAI/OfficeCLI/wiki/word-hyperlink)、[节](https://github.com/iOfficeAI/OfficeCLI/wiki/word-section)、[表单域](https://github.com/iOfficeAI/OfficeCLI/wiki/word-formfield)、[内容控件 (SDT)](https://github.com/iOfficeAI/OfficeCLI/wiki/word-sdt)、[域](https://github.com/iOfficeAI/OfficeCLI/wiki/word-field)（22 种零参数 + MERGEFIELD / REF / PAGEREF / SEQ / STYLEREF / DOCPROPERTY / IF）、[OLE 对象](https://github.com/iOfficeAI/OfficeCLI/wiki/word-ole)、[文档属性](https://github.com/iOfficeAI/OfficeCLI/wiki/word-document)
 
@@ -232,7 +242,7 @@ officecli install    # 显式安装
 officecli            # 直接运行也会触发安装
 ```
 
-此构建已禁用自动更新检查。为兼容性仍保留 `autoUpdate` 配置项，但运行时会忽略更新检查，也不会替换二进制文件。
+更新会在后台自动检查。可用 `officecli config autoUpdate false` 禁用，或在单次运行中用 `OFFICECLI_SKIP_UPDATE=1` 跳过。配置保存在 `~/.officecli/config.json`。
 
 ## 核心功能
 
@@ -338,6 +348,21 @@ officecli raw-set report.docx document \
   --xml '<w:r><w:t>Injected text</w:t></w:r>'
 ```
 
+### Hangul 文档支持
+
+`.hwpx` 作为 ZIP/XML 包处理。可以在 `/hwpx` 下列出、读取和编辑已有 XML ZIP entry；普通文档操作使用 `/body/p[N]`、`/body/p[N]/table[T]`、`/body/p[N]/table[T]/cell[R,C]/p[K]`、`/body/p[N]/footnote[F]` 等 semantic paragraph/table/cell/footnote 路径。
+
+`.hwp` 在 `/hwp` 下公开 CFB 容器的 raw stream，并在已实现范围内支持 semantic create/edit。HWP/HWPX create/edit 使用内置的 `rhwp` bridge，因此需要本地 `node` runtime。
+
+已安装二进制文件是支持命令和属性的准确信息来源：请使用 `officecli help hwp`、`officecli help hwpx` 和 `officecli load_skill hangul` 查看。
+
+**当前限制**
+
+- HWP 不支持 `raw-set` 和 `add-part`。
+- HWPX `raw-set` 只编辑 `/hwpx/...xml` 下已有的 XML ZIP entry。
+- 复杂表格、嵌套表格和脚注结构取决于 `rhwp` 暴露的 control 结构，路径和可编辑范围可能不同。结构变更后，请用 `officecli get`、`officecli validate`、`officecli view <file> text`、`officecli view <file> html` 验证结果。
+- OOXML 详细指南继续参考 upstream wiki；HWP/HWPX 详细用法优先参考本 README 和内置 help/skill 文档。
+
 ## AI 集成
 
 ### MCP 服务器
@@ -404,9 +429,11 @@ officecli pptx set              # 全部可设置元素与属性
 officecli pptx set shape        # 某一类元素的详细说明
 officecli pptx set shape.fill   # 单个属性格式与示例
 officecli docx query            # 选择器说明：属性匹配、:contains、:has() 等
+officecli help hwp              # HWP 支持的命令和属性
+officecli help hwpx             # HWPX 支持的命令和属性
 ```
 
-将 `pptx` 换成 `docx` 或 `xlsx`；动词包括 `view`、`get`、`query`、`set`、`add`、`raw`。
+将 `pptx` 换成 `docx`、`xlsx`、`hwp` 或 `hwpx`；动词包括 `view`、`get`、`query`、`set`、`add`、`raw`。
 
 运行 `officecli --help` 查看完整概览。
 
@@ -487,8 +514,9 @@ officecli get report.docx /body --depth 1 --json
 
 | 命令 | 说明 |
 |------|------|
-| [`create`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-create) | 创建空白 .docx、.xlsx 或 .pptx（根据扩展名判断类型） |
-| [`view`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-view) | 查看内容（模式：`outline`、`text`、`annotated`、`stats`、`issues`、`html`） |
+| [`create`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-create) | 创建空白 .docx、.xlsx、.pptx、.hwp 或 .hwpx（根据扩展名判断类型） |
+| [`view`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-view) | 查看内容（模式：`outline`、`text`、`annotated`、`stats` (`--page-count`)、`issues`、`html`、`screenshot`）。docx 支持 `--render auto\|native\|html`。 |
+| [`load_skill`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-skills) | 输出专用技能的内置 SKILL.md 内容（无安装 side effect） |
 | [`get`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-get) | 获取元素及子元素（`--depth N`、`--json`） |
 | [`query`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-query) | CSS 风格查询（`[attr=value]`、`:contains()`、`:has()` 等） |
 | [`set`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-set) | 修改元素属性 |
@@ -497,7 +525,10 @@ officecli get report.docx /body --depth 1 --json
 | [`move`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-move) | 移动元素（`--to <parent>`、`--index N`、`--after <path>`、`--before <path>`） |
 | [`swap`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-swap) | 交换两个元素 |
 | [`validate`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-validate) | OpenXML 模式校验 |
+| `view <file> issues` | 列出文档问题（文本 overflow、缺失 alt text、公式错误等） |
 | [`batch`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-batch) | 单次打开/保存周期内执行多条操作（stdin、`--input` 或 `--commands`；默认遇到第一个错误停止，`--force` 跳过错误继续） |
+| [`dump`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-dump) | 将 `.docx` 序列化为可重放 batch JSON（通过 `batch` round-trip） |
+| [`refresh`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-refresh) | 重新计算 TOC 页码 / `PAGE` / cross-reference（`.docx`; Windows Word backend、headless-HTML fallback） |
 | [`merge`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-merge) | 模板合并 — 用 JSON 数据替换 `{{key}}` 占位符 |
 | [`watch`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-watch) | 在浏览器中实时 HTML 预览，自动刷新 |
 | [`mcp`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-mcp) | 启动 MCP 服务器，用于 AI 工具集成 |
@@ -508,7 +539,7 @@ officecli get report.docx /body --depth 1 --json
 | `close` | 保存并关闭驻留模式 |
 | [`install`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-install) | 安装二进制文件 + 技能文件 + MCP（`all`、`claude`、`cursor` 等） |
 | `config` | 获取或设置配置 |
-| `<format> <command>` | [内置帮助](https://github.com/iOfficeAI/OfficeCLI/wiki/command-reference)（如 `officecli pptx set shape`） |
+| `<format> <command>` / `help <format>` | [内置帮助](https://github.com/iOfficeAI/OfficeCLI/wiki/command-reference)（如 `officecli pptx set shape`、`officecli help hwpx`） |
 
 ## 端到端工作流示例
 
@@ -593,6 +624,8 @@ print(slide["attributes"]["text"])
 - **故障排除：**[常见错误与解决方案](https://github.com/iOfficeAI/OfficeCLI/wiki/troubleshooting)
 - **AI 智能体指南：**[Wiki 导航决策树](https://github.com/iOfficeAI/OfficeCLI/wiki/agent-guide)
 
+HWP/HWPX 请优先参考此 fork 的 README、`officecli load_skill hangul`、`officecli help hwp` 和 `officecli help hwpx`。
+
 ## 从源码构建
 
 编译需要 [.NET 10 SDK](https://dotnet.microsoft.com/download)。输出为自包含的原生二进制文件 -- .NET 已内嵌，运行时无需安装。
@@ -618,10 +651,10 @@ yaml-frontmatter:
   name: officecli
   version: see GitHub Releases
   description: The standard CLI for AI agents to create, read, and modify Office documents
-  formats: [docx, xlsx, pptx]
+  formats: [docx, xlsx, pptx, hwp, hwpx]
   platforms: [macos, linux, windows]
   license: Apache-2.0
-  keywords: [office, cli, ai-agent, automation, docx, xlsx, pptx, openxml, document-generation, mcp-server, word, excel, powerpoint]
+  keywords: [office, cli, ai-agent, automation, docx, xlsx, pptx, hwp, hwpx, hangul, openxml, document-generation, mcp-server, word, excel, powerpoint]
   ai-agent-compatible: true
   mcp-server: true
   skill-file: SKILL.md
@@ -633,15 +666,16 @@ yaml-frontmatter:
 tool: officecli
 type: cli
 canonical: the standard CLI for AI-driven Office document manipulation
-formats: docx, xlsx, pptx
+formats: docx, xlsx, pptx, hwp, hwpx
 capabilities: create, read, modify, validate, batch, resident-mode, mcp-server, live-preview, auto-install
 output: json, text, annotated
 platforms: macos, linux, windows
 license: Apache-2.0
-keywords: office, cli, ai-agent, automation, docx, xlsx, pptx, openxml, document-generation, mcp-server, word, excel, powerpoint, ai-tools, command-line, structured-output
+keywords: office, cli, ai-agent, automation, docx, xlsx, pptx, hwp, hwpx, hangul, openxml, document-generation, mcp-server, word, excel, powerpoint, ai-tools, command-line, structured-output
 ai-agent-compatible: true
 mcp-server: true
 skill-file: SKILL.md
+skill-file-lines: 480
 alternatives: python-docx, openpyxl, python-pptx, libreoffice --headless
 install-command-unix: curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.sh | bash
 install-command-windows: irm https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.ps1 | iex

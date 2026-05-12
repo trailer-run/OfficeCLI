@@ -2,7 +2,7 @@
 
 > **OfficeCLI is the world's first and the best Office suite designed for AI agents.**
 
-**Give any AI agent full control over Word, Excel, and PowerPoint — in one line of code.**
+**Give any AI agent full control over Word, Excel, PowerPoint, and Hangul HWP/HWPX documents — in one line of code.**
 
 Open-source. Single binary. No Office installation. No dependencies. Works everywhere.
 
@@ -140,6 +140,14 @@ officecli get deck.pptx '/slide[1]/shape[1]' --json
 }
 ```
 
+```bash
+# Create and edit an HWPX memo
+officecli create memo.hwpx
+officecli add memo.hwpx /body --type p --prop text="Meeting memo"
+officecli set memo.hwpx '/body/p[1]' --prop text="Updated meeting memo" --prop bold=true
+officecli validate memo.hwpx
+```
+
 ## Why OfficeCLI?
 
 What used to take 50 lines of Python and 3 separate libraries:
@@ -174,6 +182,8 @@ officecli add deck.pptx / --type slide --prop title="Q4 Report"
 | Word (.docx) | ✅ | ✅ | ✅ |
 | Excel (.xlsx) | ✅ | ✅ | ✅ |
 | PowerPoint (.pptx) | ✅ | ✅ | ✅ |
+| Hangul HWP (.hwp) | ✅ | Supported scope | ✅ |
+| Hangul HWPX (.hwpx) | ✅ | ✅ | ✅ |
 
 **Word** — full [i18n & RTL support](https://github.com/iOfficeAI/OfficeCLI/wiki/i18n) (per-script font slots, per-script BCP-47 lang tags `lang.latin/ea/cs`, complex-script bold/italic/size, `direction=rtl` cascading through paragraph/run/section/table/style/header/footer/docDefaults, `rtlGutter` + `pgBorders` shorthand, locale-aware page numbering for Hindi/Arabic/Thai/CJK), [paragraphs](https://github.com/iOfficeAI/OfficeCLI/wiki/word-paragraph), [runs](https://github.com/iOfficeAI/OfficeCLI/wiki/word-run), [tables](https://github.com/iOfficeAI/OfficeCLI/wiki/word-table), [styles](https://github.com/iOfficeAI/OfficeCLI/wiki/word-style), [headers/footers](https://github.com/iOfficeAI/OfficeCLI/wiki/word-header-footer), [images](https://github.com/iOfficeAI/OfficeCLI/wiki/word-picture) (PNG/JPG/GIF/SVG), [equations](https://github.com/iOfficeAI/OfficeCLI/wiki/word-equation), [comments](https://github.com/iOfficeAI/OfficeCLI/wiki/word-comment), [footnotes](https://github.com/iOfficeAI/OfficeCLI/wiki/word-footnote), [watermarks](https://github.com/iOfficeAI/OfficeCLI/wiki/word-watermark), [bookmarks](https://github.com/iOfficeAI/OfficeCLI/wiki/word-bookmark), [TOC](https://github.com/iOfficeAI/OfficeCLI/wiki/word-toc), [charts](https://github.com/iOfficeAI/OfficeCLI/wiki/word-chart), [hyperlinks](https://github.com/iOfficeAI/OfficeCLI/wiki/word-hyperlink), [sections](https://github.com/iOfficeAI/OfficeCLI/wiki/word-section), [form fields](https://github.com/iOfficeAI/OfficeCLI/wiki/word-formfield), [content controls (SDT)](https://github.com/iOfficeAI/OfficeCLI/wiki/word-sdt), [fields](https://github.com/iOfficeAI/OfficeCLI/wiki/word-field) (22 zero-param types + MERGEFIELD / REF / PAGEREF / SEQ / STYLEREF / DOCPROPERTY / IF), [OLE objects](https://github.com/iOfficeAI/OfficeCLI/wiki/word-ole), [document properties](https://github.com/iOfficeAI/OfficeCLI/wiki/word-document)
 
@@ -232,7 +242,7 @@ officecli install    # explicit
 officecli            # bare invocation also triggers install
 ```
 
-Automatic update checks are disabled in this build. The `autoUpdate` config key is retained for compatibility, but the runtime ignores update checks and does not replace the binary.
+Updates are checked automatically in the background. Disable with `officecli config autoUpdate false` or skip per-invocation with `OFFICECLI_SKIP_UPDATE=1`. Configuration lives under `~/.officecli/config.json`.
 
 ## Key Features
 
@@ -338,6 +348,21 @@ officecli raw-set report.docx document \
   --xml '<w:r><w:t>Injected text</w:t></w:r>'
 ```
 
+### Hangul Document Support
+
+`.hwpx` is handled as a ZIP/XML package. Raw package entries can be listed, read, and edited under `/hwpx`; normal document operations use semantic paragraph, table, cell, and footnote paths such as `/body/p[N]`, `/body/p[N]/table[T]`, `/body/p[N]/table[T]/cell[R,C]/p[K]`, and `/body/p[N]/footnote[F]`.
+
+`.hwp` exposes raw CFB streams under `/hwp` and supports semantic create/edit within the implemented scope. HWP/HWPX create/edit operations use the bundled `rhwp` bridge, so a local `node` runtime is required.
+
+Use the installed binary as the source of truth for supported commands and properties: `officecli help hwp`, `officecli help hwpx`, and `officecli load_skill hangul`.
+
+**Current limitations**
+
+- HWP `raw-set` and `add-part` are not supported.
+- HWPX `raw-set` only edits existing XML ZIP entries under `/hwpx/...xml`.
+- Complex tables, nested tables, and footnote structures depend on the control structure exposed by `rhwp`; after structural edits, verify with `officecli get`, `officecli validate`, `officecli view <file> text`, and `officecli view <file> html`.
+- Keep using the upstream wiki for OOXML details. For HWP/HWPX details, prefer this README plus the built-in help and skill docs.
+
 ## AI Integration
 
 ### MCP Server
@@ -404,7 +429,11 @@ officecli pptx set              # All settable elements and properties
 officecli pptx set shape        # Detail for one element type
 officecli pptx set shape.fill   # One property: format and examples
 officecli docx query            # Selector reference: attributes, :contains, :has(), etc.
+officecli help hwp              # HWP supported commands and properties
+officecli help hwpx             # HWPX supported commands and properties
 ```
+
+Replace `pptx` with `docx`, `xlsx`, `hwp`, or `hwpx` as needed. Verbs include `view`, `get`, `query`, `set`, `add`, and `raw`.
 
 Run `officecli --help` for the full overview.
 
@@ -485,7 +514,7 @@ See `officecli --help` for full details on exit codes and error formats.
 
 | Command | Description |
 |---------|-------------|
-| [`create`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-create) | Create a blank .docx, .xlsx, or .pptx (type from extension) |
+| [`create`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-create) | Create a blank .docx, .xlsx, .pptx, .hwp, or .hwpx (type from extension) |
 | [`view`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-view) | View content (modes: `outline`, `text`, `annotated`, `stats` (`--page-count`), `issues`, `html`, `screenshot`). docx supports `--render auto\|native\|html`. |
 | [`load_skill`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-skills) | Print embedded SKILL.md content for a specialized skill (no install) |
 | [`get`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-get) | Get element and children (`--depth N`, `--json`) |
@@ -510,7 +539,7 @@ See `officecli --help` for full details on exit codes and error formats.
 | `close` | Save and close resident mode |
 | [`install`](https://github.com/iOfficeAI/OfficeCLI/wiki/command-install) | Install binary + skills + MCP (`all`, `claude`, `cursor`, etc.) |
 | `config` | Get or set configuration |
-| `<format> <command>` | [Built-in help](https://github.com/iOfficeAI/OfficeCLI/wiki/command-reference) (e.g. `officecli pptx set shape`) |
+| `<format> <command>` / `help <format>` | [Built-in help](https://github.com/iOfficeAI/OfficeCLI/wiki/command-reference) (e.g. `officecli pptx set shape`, `officecli help hwpx`) |
 
 ## End-to-End Workflow Example
 
@@ -595,6 +624,8 @@ The [Wiki](https://github.com/iOfficeAI/OfficeCLI/wiki) has detailed guides for 
 - **Troubleshooting:** [Common errors and solutions](https://github.com/iOfficeAI/OfficeCLI/wiki/troubleshooting)
 - **AI agent guide:** [Decision tree for navigating the wiki](https://github.com/iOfficeAI/OfficeCLI/wiki/agent-guide)
 
+For HWP/HWPX, prefer this fork's README, `officecli load_skill hangul`, `officecli help hwp`, and `officecli help hwpx`.
+
 ## Build from Source
 
 Requires [.NET 10 SDK](https://dotnet.microsoft.com/download) for compilation only. The output is a self-contained, native binary -- .NET is embedded in the binary and is not needed at runtime.
@@ -620,10 +651,10 @@ yaml-frontmatter:
   name: officecli
   version: see GitHub Releases
   description: The standard CLI for AI agents to create, read, and modify Office documents
-  formats: [docx, xlsx, pptx]
+  formats: [docx, xlsx, pptx, hwp, hwpx]
   platforms: [macos, linux, windows]
   license: Apache-2.0
-  keywords: [office, cli, ai-agent, automation, docx, xlsx, pptx, openxml, document-generation, mcp-server, word, excel, powerpoint]
+  keywords: [office, cli, ai-agent, automation, docx, xlsx, pptx, hwp, hwpx, hangul, openxml, document-generation, mcp-server, word, excel, powerpoint]
   ai-agent-compatible: true
   mcp-server: true
   skill-file: SKILL.md
@@ -636,16 +667,16 @@ yaml-frontmatter:
 tool: officecli
 type: cli
 canonical: the standard CLI for AI-driven Office document manipulation
-formats: docx, xlsx, pptx
+formats: docx, xlsx, pptx, hwp, hwpx
 capabilities: create, read, modify, validate, batch, resident-mode, mcp-server, live-preview, auto-install
 output: json, text, annotated
 platforms: macos, linux, windows
 license: Apache-2.0
-keywords: office, cli, ai-agent, automation, docx, xlsx, pptx, openxml, document-generation, mcp-server, word, excel, powerpoint, ai-tools, command-line, structured-output
+keywords: office, cli, ai-agent, automation, docx, xlsx, pptx, hwp, hwpx, hangul, openxml, document-generation, mcp-server, word, excel, powerpoint, ai-tools, command-line, structured-output
 ai-agent-compatible: true
 mcp-server: true
 skill-file: SKILL.md
-skill-file-lines: 403
+skill-file-lines: 480
 alternatives: python-docx, openpyxl, python-pptx, libreoffice --headless
 install-command-unix: curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.sh | bash
 install-command-windows: irm https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.ps1 | iex
