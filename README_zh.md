@@ -6,9 +6,11 @@
 
 开源免费。单一可执行文件。无需安装 Office。零依赖。全平台运行。
 
+此 fork 是加入 HWP/HWPX 功能的 OfficeCLI 发行版。它保留 `officecli` 命令名和 upstream OfficeCLI 工作流，同时包含 Hangul 文档支持。
+
 **内置 agent 友好渲染引擎** —— 智能体可以"看见"自己创建的内容，无需 Office。把 `.docx` / `.xlsx` / `.pptx` 渲染为 HTML 或 PNG，"渲染 → 看 → 改" 循环在二进制能跑的任何地方都成立。
 
-[![GitHub Release](https://img.shields.io/github/v/release/iOfficeAI/OfficeCLI)](https://github.com/iOfficeAI/OfficeCLI/releases)
+[![GitHub Release](https://img.shields.io/github/v/release/trailer-run/OfficeCLI)](https://github.com/trailer-run/OfficeCLI/releases)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 [English](README.md) | **中文** | [日本語](README_ja.md) | [한국어](README_ko.md)
@@ -67,7 +69,7 @@
 把这行粘贴到你的 AI 智能体对话框 — 它会自动读取技能文件并完成安装：
 
 ```
-curl -fsSL https://officecli.ai/SKILL.md
+curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/SKILL.md
 ```
 
 就这一步。技能文件会教智能体如何安装二进制文件并使用所有命令。
@@ -76,7 +78,7 @@ curl -fsSL https://officecli.ai/SKILL.md
 
 **方式 A — 图形界面：** 安装 [**AionUi**](https://github.com/iOfficeAI/AionUi) — 一款桌面应用，用自然语言就能创建和编辑 Office 文档，底层由 OfficeCLI 驱动。只需描述你想要什么，AionUi 帮你搞定。
 
-**方式 B — 命令行：** 从 [GitHub Releases](https://github.com/iOfficeAI/OfficeCLI/releases) 下载对应平台的二进制文件，然后运行：
+**方式 B — 命令行：** 从 [GitHub Releases](https://github.com/trailer-run/OfficeCLI/releases) 下载对应平台的二进制文件，然后运行：
 
 ```bash
 officecli install
@@ -88,8 +90,8 @@ officecli install
 
 ```bash
 # 1. 安装（macOS / Linux）
-curl -fsSL https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.sh | bash
-# Windows (PowerShell): irm https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.ps1 | iex
+curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.sh | bash
+# Windows (PowerShell): irm https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.ps1 | iex
 
 # 2. 创建一个空白 PowerPoint
 officecli create deck.pptx
@@ -204,13 +206,13 @@ officecli add deck.pptx / --type slide --prop title="Q4 Report"
 
 ```bash
 # macOS / Linux
-curl -fsSL https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.sh | bash
 
 # Windows (PowerShell)
-irm https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.ps1 | iex
 ```
 
-**或手动下载** [GitHub Releases](https://github.com/iOfficeAI/OfficeCLI/releases)：
+**或手动下载** [GitHub Releases](https://github.com/trailer-run/OfficeCLI/releases)：
 
 | 平台 | 文件名 |
 |------|--------|
@@ -230,7 +232,7 @@ officecli install    # 显式安装
 officecli            # 直接运行也会触发安装
 ```
 
-OfficeCLI 会在后台自动检查更新。通过 `officecli config autoUpdate false` 关闭，或通过 `OFFICECLI_SKIP_UPDATE=1` 跳过单次检查。配置文件位于 `~/.officecli/config.json`。
+此构建已禁用自动更新检查。为兼容性仍保留 `autoUpdate` 配置项，但运行时会忽略更新检查，也不会替换二进制文件。
 
 ## 核心功能
 
@@ -367,13 +369,13 @@ officecli mcp list         # 查看注册状态
 **直接将 SKILL.md 提供给智能体：**
 
 ```bash
-curl -fsSL https://officecli.ai/SKILL.md
+curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/SKILL.md
 ```
 
 **安装为 Claude Code 本地技能：**
 
 ```bash
-curl -fsSL https://officecli.ai/SKILL.md -o ~/.claude/skills/officecli.md
+curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/SKILL.md -o ~/.claude/skills/officecli.md
 ```
 
 **其他智能体：** 将 `SKILL.md` 的内容添加到智能体的系统提示词或工具描述中。
@@ -623,8 +625,8 @@ yaml-frontmatter:
   ai-agent-compatible: true
   mcp-server: true
   skill-file: SKILL.md
-  install-command-unix: curl -fsSL https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.sh | bash
-  install-command-windows: irm https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.ps1 | iex
+  install-command-unix: curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.sh | bash
+  install-command-windows: irm https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.ps1 | iex
 -->
 
 <!-- LLM/agent discovery metadata
@@ -641,6 +643,6 @@ ai-agent-compatible: true
 mcp-server: true
 skill-file: SKILL.md
 alternatives: python-docx, openpyxl, python-pptx, libreoffice --headless
-install-command-unix: curl -fsSL https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.sh | bash
-install-command-windows: irm https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.ps1 | iex
+install-command-unix: curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.sh | bash
+install-command-windows: irm https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.ps1 | iex
 -->

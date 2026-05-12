@@ -24,9 +24,9 @@ internal static class UpdateChecker
     internal static readonly string ConfigDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".officecli");
     private static readonly string ConfigPath = Path.Combine(ConfigDir, "config.json");
-    private const string GitHubRepo = "iOfficeAI/OfficeCLI";
-    private const string PrimaryBase = "https://officecli.ai";
-    private const string FallbackBase = "https://github.com/iOfficeAI/OfficeCLI";
+    private const string GitHubRepo = "trailer-run/OfficeCLI";
+    private const string PrimaryBase = "https://github.com/trailer-run/OfficeCLI";
+    private const string FallbackBase = "https://github.com/trailer-run/OfficeCLI";
     private const int CheckIntervalHours = 24;
 
     /// <summary>
@@ -91,13 +91,10 @@ internal static class UpdateChecker
             // Get latest version by following the full redirect chain and
             // parsing the version out of the *final* URL (no API, no rate limit).
             //
-            // Why follow the whole chain instead of reading the first Location:
-            // officecli.ai is the canonical entry point — today it 302s to
-            // GitHub, but it may later route through its own host. A first-hop
-            // reader only works when that single hop happens to land on
-            // /tag/vX.Y.Z, which is brittle. Cloudflare-style "officecli.ai →
-            // github.com/.../releases/latest → github.com/.../tag/vX.Y.Z" is
-            // a 2-hop chain whose first Location carries no version.
+            // Why follow redirects instead of reading the first Location:
+            // GitHub's /releases/latest endpoint redirects to the concrete tag
+            // URL. Following the chain keeps this robust if the fork later adds
+            // an intermediate release host or redirect layer.
             using var handler = new HttpClientHandler { AllowAutoRedirect = true };
             using var client = new HttpClient(handler);
             client.DefaultRequestHeaders.Add("User-Agent", "OfficeCLI-UpdateChecker");
@@ -116,7 +113,7 @@ internal static class UpdateChecker
                     var finalUrl = response.RequestMessage?.RequestUri?.ToString();
                     if (string.IsNullOrEmpty(finalUrl)) continue;
 
-                    var versionMatch = Regex.Match(finalUrl, @"/tag/v?(\d+\.\d+\.\d+)");
+                    var versionMatch = Regex.Match(finalUrl, @"/tag/v?(\d+\.\d+\.\d+(?:-hangul\.\d+)?)");
                     if (versionMatch.Success)
                     {
                         latestVersion = versionMatch.Groups[1].Value;
@@ -447,20 +444,15 @@ internal static class UpdateChecker
         var version = Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         if (version == null) return null;
-        var match = Regex.Match(version, @"^(\d+\.\d+\.\d+)");
+        var match = Regex.Match(version, @"^(\d+\.\d+\.\d+(?:-hangul\.\d+)?)");
         return match.Success ? match.Groups[1].Value : version;
     }
 
     private static bool IsNewer(string latest, string current)
     {
-        var lp = latest.Split('.').Select(int.Parse).ToArray();
-        var cp = current.Split('.').Select(int.Parse).ToArray();
-        for (int i = 0; i < Math.Min(lp.Length, cp.Length); i++)
-        {
-            if (lp[i] > cp[i]) return true;
-            if (lp[i] < cp[i]) return false;
-        }
-        return lp.Length > cp.Length;
+        if (!ReleaseVersion.TryParse(latest, out var latestVersion)) return false;
+        if (!ReleaseVersion.TryParse(current, out var currentVersion)) return false;
+        return latestVersion.CompareTo(currentVersion) > 0;
     }
 
     internal static AppConfig LoadConfig()
@@ -578,7 +570,7 @@ internal static class UpdateChecker
             // Ensure async readers have flushed before inspecting stdout.
             verify.WaitForExit();
             return verify.ExitCode == 0
-                && Regex.IsMatch(stdout.ToString().Trim(), @"^\d+\.\d+\.\d+");
+                && Regex.IsMatch(stdout.ToString().Trim(), @"^\d+\.\d+\.\d+(?:-hangul\.\d+)?");
         }
         catch
         {

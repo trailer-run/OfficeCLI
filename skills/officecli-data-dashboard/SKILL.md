@@ -11,10 +11,10 @@ A dashboard is not "a spreadsheet with charts". It is a composition: **one Dashb
 
 If `officecli` is missing:
 
-- **macOS / Linux**: `curl -fsSL https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.sh | bash`
-- **Windows (PowerShell)**: `irm https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.ps1 | iex`
+- **macOS / Linux**: `curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.sh | bash`
+- **Windows (PowerShell)**: `irm https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.ps1 | iex`
 
-Verify with `officecli --version` (open a new terminal if PATH hasn't picked up). If install fails, download a binary from https://github.com/iOfficeAI/OfficeCLI/releases.
+Verify with `officecli --version` (open a new terminal if PATH hasn't picked up). If install fails, download a binary from https://github.com/trailer-run/OfficeCLI/releases.
 
 ## ⚠️ Help-First Rule
 

@@ -1,4 +1,4 @@
-$repo = "iOfficeAI/OfficeCLI"
+$repo = "trailer-run/OfficeCLI"
 $asset = "officecli-win-x64.exe"
 $binary = "officecli.exe"
 

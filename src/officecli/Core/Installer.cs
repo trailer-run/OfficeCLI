@@ -258,8 +258,8 @@ internal static class Installer
                 return null;
             }
             var output = (proc.StandardOutput.ReadToEnd() + " " + proc.StandardError.ReadToEnd()).Trim();
-            // Match first x.y.z token
-            var match = System.Text.RegularExpressions.Regex.Match(output, @"\d+\.\d+\.\d+");
+            // Match the full release token, including fork hotfix tags.
+            var match = System.Text.RegularExpressions.Regex.Match(output, @"\d+\.\d+\.\d+(?:-hangul\.\d+)?");
             return match.Success ? match.Value : null;
         }
         catch { return null; }

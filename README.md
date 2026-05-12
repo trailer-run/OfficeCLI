@@ -6,9 +6,11 @@
 
 Open-source. Single binary. No Office installation. No dependencies. Works everywhere.
 
+This fork is the HWP/HWPX-enabled OfficeCLI distribution. It keeps the `officecli` command name and upstream OfficeCLI workflows while adding Hangul document support.
+
 **Built-in agent-friendly rendering engine** — agents can *see* what they create, no Office required. Render `.docx` / `.xlsx` / `.pptx` to HTML or PNG, closing the *render → look → fix* loop anywhere the binary runs.
 
-[![GitHub Release](https://img.shields.io/github/v/release/iOfficeAI/OfficeCLI)](https://github.com/iOfficeAI/OfficeCLI/releases)
+[![GitHub Release](https://img.shields.io/github/v/release/trailer-run/OfficeCLI)](https://github.com/trailer-run/OfficeCLI/releases)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 **English** | [中文](README_zh.md) | [日本語](README_ja.md) | [한국어](README_ko.md)
@@ -67,7 +69,7 @@ Open-source. Single binary. No Office installation. No dependencies. Works every
 Paste this into your AI agent's chat — it will read the skill file and install everything automatically:
 
 ```
-curl -fsSL https://officecli.ai/SKILL.md
+curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/SKILL.md
 ```
 
 That's it. The skill file teaches the agent how to install the binary and use all commands.
@@ -76,7 +78,7 @@ That's it. The skill file teaches the agent how to install the binary and use al
 
 **Option A — GUI:** Install [**AionUi**](https://github.com/iOfficeAI/AionUi) — a desktop app that lets you create and edit Office documents through natural language, powered by OfficeCLI under the hood. Just describe what you want, and AionUi handles the rest.
 
-**Option B — CLI:** Download the binary for your platform from [GitHub Releases](https://github.com/iOfficeAI/OfficeCLI/releases), then run:
+**Option B — CLI:** Download the binary for your platform from [GitHub Releases](https://github.com/trailer-run/OfficeCLI/releases), then run:
 
 ```bash
 officecli install
@@ -88,8 +90,8 @@ This copies the binary to your PATH and installs the **officecli skill** into ev
 
 ```bash
 # 1. Install (macOS / Linux)
-curl -fsSL https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.sh | bash
-# Windows (PowerShell): irm https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.ps1 | iex
+curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.sh | bash
+# Windows (PowerShell): irm https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.ps1 | iex
 
 # 2. Create a blank PowerPoint
 officecli create deck.pptx
@@ -204,13 +206,13 @@ Ships as a single self-contained binary. The .NET runtime is embedded -- nothing
 
 ```bash
 # macOS / Linux
-curl -fsSL https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.sh | bash
 
 # Windows (PowerShell)
-irm https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.ps1 | iex
 ```
 
-**Or download manually** from [GitHub Releases](https://github.com/iOfficeAI/OfficeCLI/releases):
+**Or download manually** from [GitHub Releases](https://github.com/trailer-run/OfficeCLI/releases):
 
 | Platform | Binary |
 |----------|--------|
@@ -230,7 +232,7 @@ officecli install    # explicit
 officecli            # bare invocation also triggers install
 ```
 
-Updates are checked automatically in the background. Disable with `officecli config autoUpdate false` or skip per-invocation with `OFFICECLI_SKIP_UPDATE=1`. Configuration lives under `~/.officecli/config.json`.
+Automatic update checks are disabled in this build. The `autoUpdate` config key is retained for compatibility, but the runtime ignores update checks and does not replace the binary.
 
 ## Key Features
 
@@ -367,13 +369,13 @@ If auto-install doesn't cover your setup, you can install the skill file manuall
 **Feed SKILL.md to your agent directly:**
 
 ```bash
-curl -fsSL https://officecli.ai/SKILL.md
+curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/SKILL.md
 ```
 
 **Install as a local skill for Claude Code:**
 
 ```bash
-curl -fsSL https://officecli.ai/SKILL.md -o ~/.claude/skills/officecli.md
+curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/SKILL.md -o ~/.claude/skills/officecli.md
 ```
 
 **Other agents:** Include the contents of `SKILL.md` in your agent's system prompt or tool description.
@@ -626,8 +628,8 @@ yaml-frontmatter:
   mcp-server: true
   skill-file: SKILL.md
 
-  install-command-unix: curl -fsSL https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.sh | bash
-  install-command-windows: irm https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.ps1 | iex
+  install-command-unix: curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.sh | bash
+  install-command-windows: irm https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.ps1 | iex
 -->
 
 <!-- LLM/agent discovery metadata
@@ -645,6 +647,6 @@ mcp-server: true
 skill-file: SKILL.md
 skill-file-lines: 403
 alternatives: python-docx, openpyxl, python-pptx, libreoffice --headless
-install-command-unix: curl -fsSL https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.sh | bash
-install-command-windows: irm https://raw.githubusercontent.com/iOfficeAI/OfficeCLI/main/install.ps1 | iex
+install-command-unix: curl -fsSL https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.sh | bash
+install-command-windows: irm https://raw.githubusercontent.com/trailer-run/OfficeCLI/hangul-main/install.ps1 | iex
 -->

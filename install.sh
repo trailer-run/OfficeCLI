@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-REPO="iOfficeAI/OfficeCLI"
+REPO="trailer-run/OfficeCLI"
 BINARY_NAME="officecli"
 
 # Detect platform

@@ -53,8 +53,18 @@ jobs:
           dotnet-version: '10.0.x'
           dotnet-quality: 'preview'
 
+      - name: Resolve release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "OFFICECLI_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
       - name: Publish
-        run: dotnet publish src/officecli/officecli.csproj -c Release -r ${{ matrix.rid }} -o publish --nologo
+        run: |
+          version_args=()
+          if [ -n "${OFFICECLI_VERSION:-}" ]; then
+            version_args+=("/p:Version=$OFFICECLI_VERSION")
+            version_args+=("/p:InformationalVersion=$OFFICECLI_VERSION")
+          fi
+          dotnet publish src/officecli/officecli.csproj -c Release -r ${{ matrix.rid }} -o publish --nologo "${version_args[@]}"
 
       - name: Rename output
         run: |
@@ -120,17 +130,22 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+
       - name: Download all artifacts
         uses: actions/download-artifact@v8
         with:
           path: artifacts
 
-      - name: Flatten artifacts and generate checksums
+      - name: Flatten artifacts, notices, and checksums
         run: |
           mkdir -p flat
           find artifacts -type f -exec mv {} flat/ \;
           rm -rf artifacts
           mv flat artifacts
+          cp LICENSE artifacts/LICENSE
+          cp src/officecli/Resources/rhwp/LICENSE artifacts/rhwp-LICENSE
+          cp THIRD_PARTY_NOTICES.md artifacts/THIRD_PARTY_NOTICES.md
           cd artifacts
           sha256sum officecli-* > SHA256SUMS
           echo "=== SHA256SUMS ==="
